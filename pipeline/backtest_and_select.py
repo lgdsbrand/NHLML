@@ -28,7 +28,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from fetch_data import CURRENT_SEASON_START
-from features import FEATURE_CATALOG, FEATURE_COLS, FEATURE_META, TOTAL_FEATURE_COLS
+from features import BTTS2_FEATURE_COLS, FEATURE_CATALOG, FEATURE_COLS, FEATURE_META, TOTAL_FEATURE_COLS
 
 warnings.filterwarnings("ignore", category=UserWarning)
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -589,6 +589,34 @@ def run_feature_selection_and_analysis(df: pd.DataFrame) -> dict[str, Any]:
     )
     print(f"  Totals Model: 5yr MAE={totals_mae_5yr:.3f} (var={totals_var:.2f}) | 2026-27 YTD MAE={totals_mae_26:.3f}")
 
+    # 7. Strict Walk-Forward Both Teams to Score 2+ Goals (BTTS 2+) Model
+    print("  Evaluating walk-forward Both Teams to Score 2+ Goals (BTTS 2+) model...")
+    btts_preds: dict[int, np.ndarray] = {}
+    for s in ALL_EVAL_SEASONS:
+        tr = df[df["season"] < s]
+        te = df[df["season"] == s]
+        if len(te) == 0:
+            continue
+        b_lr = _make_logreg(c_val=0.08)
+        b_lr.fit(tr[BTTS2_FEATURE_COLS].to_numpy(), tr["btts_2plus"].to_numpy())
+        b_lgb = _make_lgbm()
+        b_lgb.fit(tr[BTTS2_FEATURE_COLS].to_numpy(), tr["btts_2plus"].to_numpy())
+        p_btts = 0.70 * b_lr.predict_proba(te[BTTS2_FEATURE_COLS].to_numpy())[:, 1] + 0.30 * b_lgb.predict_proba(
+            te[BTTS2_FEATURE_COLS].to_numpy()
+        )[:, 1]
+        btts_preds[s] = np.clip(p_btts, 0.15, 0.92)
+
+    y_btts_5 = np.concatenate([df[df["season"] == s]["btts_2plus"].to_numpy() for s in EVAL_SEASONS_5YR])
+    p_btts_5 = np.concatenate([btts_preds[s] for s in EVAL_SEASONS_5YR])
+    btts_5yr_base = float(y_btts_5.mean())
+    btts_5yr_ll = float(log_loss(y_btts_5, p_btts_5))
+    mask_65_5 = p_btts_5 >= 0.65
+    btts_65_hit_5 = float(y_btts_5[mask_65_5].mean() * 100.0) if np.any(mask_65_5) else 0.0
+    print(
+        f"  BTTS 2+ Model (5-yr WF): Base={btts_5yr_base*100:.1f}% | LL={btts_5yr_ll:.5f} | "
+        f"65%+ Hit Rate={btts_65_hit_5:.1f}% (n={int(np.sum(mask_65_5))})"
+    )
+
     # Build complete 2026-27 out-of-sample game DataFrame for Snapshot & Yesterday's Outcomes
     oof_2026_rows: list[dict[str, Any]] = []
     cur_all = df[df["season"] == CURRENT_SEASON_START].copy()
@@ -598,6 +626,7 @@ def run_feature_selection_and_analysis(df: pd.DataFrame) -> dict[str, Any]:
         cur_all["lr_all_prob_home"] = all56_preds[CURRENT_SEASON_START]
         cur_all["lgb_prob_home"] = lgb_preds[CURRENT_SEASON_START]
         cur_all["proj_total"] = tot_preds[CURRENT_SEASON_START]
+        cur_all["btts2_prob"] = btts_preds[CURRENT_SEASON_START]
         for row in cur_all.itertuples(index=False):
             oof_2026_rows.append(
                 {
@@ -608,6 +637,12 @@ def run_feature_selection_and_analysis(df: pd.DataFrame) -> dict[str, Any]:
                     "awayGoals": int(row.away_goals),
                     "homeGoals": int(row.home_goals),
                     "totalGoals": int(row.total_goals),
+                    "btts2Actual": bool(int(row.btts_2plus) == 1),
+                    "btts2Prob": float(row.btts2_prob),
+                    "homeSog": int(row.home_sog),
+                    "awaySog": int(row.away_sog),
+                    "homePp": f"{int(row.home_pp_goals)}-{int(row.home_pp_opp)}",
+                    "awayPp": f"{int(row.away_pp_goals)}-{int(row.away_pp_opp)}",
                     "homeWin": int(row.home_win),
                     "awayGoalie": str(row.goalie_name_a),
                     "homeGoalie": str(row.goalie_name_h),

@@ -27,6 +27,7 @@ from backtest_and_select import (
 from espn_odds import american_to_implied_prob, fetch_season_and_upcoming_odds
 from fetch_data import CURRENT_SEASON_START, HEADERS, RAW_DIR, ROOT_DIR, normalize_team
 from features import (
+    BTTS2_FEATURE_COLS,
     FEATURE_COLS,
     FEATURE_META,
     TOTAL_FEATURE_COLS,
@@ -224,8 +225,8 @@ def _build_team_betting_splits_and_last10(
     odds_map: dict[str, dict[str, Any]],
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]]]:
     """
-    Compute 2026-27 YTD ATS (Puck Line -1.5/+1.5) & O/U betting splits and Last-10 game logs
-    for every NHL team using real DraftKings closing odds.
+    Compute 2026-27 YTD ATS, O/U, and BTTS 2+ betting splits and rich Last-10 game logs
+    (including HSOG/ASOG, HPP/APP, closing DK ML & O/U) for every NHL team.
     """
     per_team_games: dict[str, list[dict[str, Any]]] = {}
 
@@ -238,50 +239,72 @@ def _build_team_betting_splits_and_last10(
         tot = g["totalGoals"]
         if tot > ou_line:
             ou_res = "O"
+            ou_disp = f"o{ou_line}"
         elif tot < ou_line:
             ou_res = "U"
+            ou_disp = f"u{ou_line}"
         else:
             ou_res = "P"
+            ou_disp = f"p{ou_line}"
+
+        winner = g["homeTeam"] if g["homeWin"] == 1 else g["awayTeam"]
+        ml_disp = "—"
+        if od:
+            win_ml = od["homeML"] if g["homeWin"] == 1 else od["awayML"]
+            if win_ml is not None:
+                ml_disp = f"{winner} {_format_american(win_ml)}"
 
         margin_h = g["homeGoals"] - g["awayGoals"]
         home_ats = "W" if (margin_h + home_spread) > 0 else "L"
         away_spread = -home_spread
         away_ats = "W" if ((-margin_h) + away_spread) > 0 else "L"
+        btts2_hit = bool(g["homeGoals"] >= 2 and g["awayGoals"] >= 2)
 
-        # Home team record entry
+        common = {
+            "gameId": g["gameId"],
+            "date": g["date"],
+            "homeTeam": g["homeTeam"],
+            "awayTeam": g["awayTeam"],
+            "homeGoals": g["homeGoals"],
+            "awayGoals": g["awayGoals"],
+            "winner": winner,
+            "winnerLogo": f"https://assets.nhle.com/logos/nhl/svg/{winner}_light.svg",
+            "totalGoals": tot,
+            "btts2Hit": btts2_hit,
+            "ouLine": ou_line,
+            "ouResult": ou_res,
+            "ouDisplay": ou_disp,
+            "mlDisplay": ml_disp,
+            "hsog": g.get("homeSog", 0),
+            "asog": g.get("awaySog", 0),
+            "hpp": g.get("homePp", "0-0"),
+            "app": g.get("awayPp", "0-0"),
+        }
+
         per_team_games.setdefault(g["homeTeam"], []).append(
             {
-                "gameId": g["gameId"],
-                "date": g["date"],
+                **common,
                 "opponent": g["awayTeam"],
                 "isHome": True,
                 "teamGoals": g["homeGoals"],
                 "oppGoals": g["awayGoals"],
-                "totalGoals": tot,
                 "won": bool(g["homeWin"] == 1),
                 "spread": home_spread,
                 "atsResult": home_ats,
-                "ouLine": ou_line,
-                "ouResult": ou_res,
                 "goalieName": g["homeGoalie"],
                 "goalieBackup": g["homeGoalieBackup"],
             }
         )
-        # Away team record entry
         per_team_games.setdefault(g["awayTeam"], []).append(
             {
-                "gameId": g["gameId"],
-                "date": g["date"],
+                **common,
                 "opponent": g["homeTeam"],
                 "isHome": False,
                 "teamGoals": g["awayGoals"],
                 "oppGoals": g["homeGoals"],
-                "totalGoals": tot,
                 "won": bool(g["homeWin"] == 0),
                 "spread": away_spread,
                 "atsResult": away_ats,
-                "ouLine": ou_line,
-                "ouResult": ou_res,
                 "goalieName": g["awayGoalie"],
                 "goalieBackup": g["awayGoalieBackup"],
             }
@@ -305,9 +328,14 @@ def _build_team_betting_splits_and_last10(
         home_g = [x for x in glist if x["isHome"]]
         away_g = [x for x in glist if not x["isHome"]]
         l10 = glist[-10:]
+        n10 = max(len(l10), 1)
         avg_tot = round(float(np.mean([x["totalGoals"] for x in glist])), 2) if glist else 6.0
         avg_gf = round(float(np.mean([x["teamGoals"] for x in glist])), 2) if glist else 3.0
         avg_ga = round(float(np.mean([x["oppGoals"] for x in glist])), 2) if glist else 3.0
+
+        scored2_l10 = sum(1 for x in l10 if x["teamGoals"] >= 2)
+        allowed2_l10 = sum(1 for x in l10 if x["oppGoals"] >= 2)
+        btts2_l10 = sum(1 for x in l10 if x["btts2Hit"])
 
         splits_map[team] = {
             "atsOverall": _fmt_ats(glist),
@@ -321,14 +349,22 @@ def _build_team_betting_splits_and_last10(
             "avgTotalGoals": avg_tot,
             "avgGF": avg_gf,
             "avgGA": avg_ga,
+            "scored2L10": scored2_l10,
+            "allowed2L10": allowed2_l10,
+            "btts2L10": btts2_l10,
+            "l10Games": len(l10),
+            "scored2L10Pct": round((scored2_l10 / n10) * 100.0, 0),
+            "btts2L10Pct": round((btts2_l10 / n10) * 100.0, 0),
         }
-        # Most recent first for UI display
         last10_map[team] = list(reversed(l10))
 
     return splits_map, last10_map
 
 
-def _build_h2h_lookup(df: pd.DataFrame) -> dict[tuple[str, str], list[dict[str, Any]]]:
+def _build_h2h_lookup(
+    df: pd.DataFrame,
+    odds_map: dict[str, dict[str, Any]],
+) -> dict[tuple[str, str], list[dict[str, Any]]]:
     """Index all historical games (2019-2026) by sorted franchise pair for fast Last-10 H2H lookup."""
     h2h: dict[tuple[str, str], list[dict[str, Any]]] = {}
     ordered = df.sort_values(["gameDate_dt", "gameId"], ascending=[False, False])
@@ -340,16 +376,36 @@ def _build_h2h_lookup(df: pd.DataFrame) -> dict[tuple[str, str], list[dict[str, 
         if len(bucket) >= 10:
             continue
         winner = ht if int(row.home_win) == 1 else at
+        d_str = str(row.game_date)
+        od = odds_map.get(f"{d_str}|{at}|{ht}")
+        ou_line = od["overUnder"] if (od and od.get("overUnder") is not None) else 6.0
+        tot = int(row.total_goals)
+        ou_disp = f"o{ou_line}" if tot > ou_line else (f"u{ou_line}" if tot < ou_line else f"p{ou_line}")
+        ml_disp = "—"
+        if od:
+            win_ml = od["homeML"] if int(row.home_win) == 1 else od["awayML"]
+            if win_ml is not None:
+                ml_disp = f"{winner} {_format_american(win_ml)}"
+
         bucket.append(
             {
                 "gameId": int(row.gameId),
-                "date": str(row.game_date),
+                "date": d_str,
                 "awayTeam": at,
                 "homeTeam": ht,
                 "awayGoals": int(row.away_goals),
                 "homeGoals": int(row.home_goals),
-                "totalGoals": int(row.total_goals),
+                "totalGoals": tot,
+                "btts2Hit": bool(int(row.home_goals) >= 2 and int(row.away_goals) >= 2),
                 "winner": winner,
+                "winnerLogo": f"https://assets.nhle.com/logos/nhl/svg/{winner}_light.svg",
+                "mlDisplay": ml_disp,
+                "ouDisplay": ou_disp,
+                "ouLine": ou_line,
+                "hsog": int(row.home_sog),
+                "asog": int(row.away_sog),
+                "hpp": f"{int(row.home_pp_goals)}-{int(row.home_pp_opp)}",
+                "app": f"{int(row.away_pp_goals)}-{int(row.away_pp_opp)}",
                 "awayGoalie": str(row.goalie_name_a),
                 "homeGoalie": str(row.goalie_name_h),
             }
@@ -367,15 +423,17 @@ def _summarize_h2h(games_h2h: list[dict[str, Any]], away_team: str, home_team: s
             "overs6": 0,
             "unders6": 0,
             "pushes6": 0,
+            "btts2Hits": 0,
         }
     away_fk = _franchise_key(away_team)
     home_fk = _franchise_key(home_team)
     away_wins = sum(1 for g in games_h2h if _franchise_key(g["winner"]) == away_fk)
     home_wins = sum(1 for g in games_h2h if _franchise_key(g["winner"]) == home_fk)
     avg_tot = round(float(np.mean([g["totalGoals"] for g in games_h2h])), 2)
-    overs6 = sum(1 for g in games_h2h if g["totalGoals"] > 6)
-    unders6 = sum(1 for g in games_h2h if g["totalGoals"] < 6)
-    pushes6 = sum(1 for g in games_h2h if g["totalGoals"] == 6)
+    overs6 = sum(1 for g in games_h2h if g["ouDisplay"].startswith("o"))
+    unders6 = sum(1 for g in games_h2h if g["ouDisplay"].startswith("u"))
+    pushes6 = sum(1 for g in games_h2h if g["ouDisplay"].startswith("p"))
+    btts2_hits = sum(1 for g in games_h2h if g.get("btts2Hit"))
     return {
         "games": len(games_h2h),
         "awayWins": away_wins,
@@ -384,6 +442,7 @@ def _summarize_h2h(games_h2h: list[dict[str, Any]], away_team: str, home_team: s
         "overs6": overs6,
         "unders6": unders6,
         "pushes6": pushes6,
+        "btts2Hits": btts2_hits,
     }
 
 
@@ -673,6 +732,11 @@ def _build_snapshot_and_graded_2026(
             "roiPct": round((net_u / max(risk_u, 1.0)) * 100.0, 1) if risk_u > 0 else 0.0,
         }
 
+    # BTTS 2+ (65%+ probability) YTD hit rate
+    btts_65_games = [g for g in ordered if float(g.get("btts2Prob", 0.0)) >= 0.65]
+    btts_65_w = sum(1 for g in btts_65_games if g.get("btts2Actual"))
+    btts_65_l = len(btts_65_games) - btts_65_w
+
     snapshot = {
         "generatedAt": now_iso,
         "season": f"{CURRENT_SEASON_START}-{str(CURRENT_SEASON_START + 1)[-2:]}",
@@ -683,6 +747,12 @@ def _build_snapshot_and_graded_2026(
         "suggestedPlays": {
             **_mkt_row("Suggested Plays (Combined)", sug_w, sug_l, sug_p, sug_units, sug_risked),
             "totalUnitsRisked": round(sug_risked, 1),
+        },
+        "btts2HighConf": {
+            "wins": btts_65_w,
+            "losses": btts_65_l,
+            "winPct": round((btts_65_w / max(len(btts_65_games), 1)) * 100.0, 1) if btts_65_games else 0.0,
+            "games": len(btts_65_games),
         },
         "yesterdayRecap": {
             "date": last_date,
@@ -715,7 +785,8 @@ def _build_snapshot_and_graded_2026(
     print(
         f"  Snapshot 2026-27 YTD: ML {ml_w}-{ml_l} ({ml_units:+.2f}u) | "
         f"O/U {ou_w}-{ou_l}-{ou_p} ({ou_units:+.2f}u) | "
-        f"Suggested {sug_w}-{sug_l}-{sug_p} ({sug_units:+.2f}u)"
+        f"Suggested {sug_w}-{sug_l}-{sug_p} ({sug_units:+.2f}u) | "
+        f"BTTS 2+ (65%+) {btts_65_w}-{btts_65_l} ({snapshot['btts2HighConf']['winPct']}%)"
     )
     return snapshot, graded_by_id
 
@@ -725,7 +796,7 @@ def generate_live_predictions_and_rankings(
     live_context: dict[str, Any],
     analysis_out: dict[str, Any],
 ) -> None:
-    """Train final production ML + Totals models, fetch DraftKings odds, and export all JSON payloads."""
+    """Train final production ML + Totals + BTTS 2+ models, fetch DraftKings odds, and export JSONs."""
     selected_features: list[str] = analysis_out["selectedFeatures"]
     best_c_all: float = float(analysis_out["bestCAll56"])
     totals_residuals: list[float] | None = analysis_out.get("totalsResiduals5yr")
@@ -734,7 +805,7 @@ def generate_live_predictions_and_rankings(
     w_lr_all = float(ens_w["logreg_all56"])
     w_lgb = float(ens_w["lgbm_selected"])
 
-    print("=== Training Final Production Ensemble (Moneyline + O/U Totals) ===")
+    print("=== Training Final Production Ensemble (Moneyline + O/U Totals + BTTS 2+) ===")
     y_all = df["home_win"].to_numpy()
     lr_sel = _make_logreg(c_val=0.12)
     lr_sel.fit(df[selected_features].to_numpy(), y_all)
@@ -751,6 +822,13 @@ def generate_live_predictions_and_rankings(
     tot_ridge.fit(df[TOTAL_FEATURE_COLS].to_numpy(), y_tot)
     tot_lgb = _make_totals_lgbm()
     tot_lgb.fit(df[TOTAL_FEATURE_COLS].to_numpy(), y_tot)
+
+    # Final BTTS 2+ Goals ensemble
+    y_btts = df["btts_2plus"].to_numpy()
+    btts_lr = _make_logreg(c_val=0.08)
+    btts_lr.fit(df[BTTS2_FEATURE_COLS].to_numpy(), y_btts)
+    btts_lgb = _make_lgbm()
+    btts_lgb.fit(df[BTTS2_FEATURE_COLS].to_numpy(), y_btts)
 
     sel_scaler = lr_sel.named_steps["scaler"]
     sel_coefs = lr_sel.named_steps["clf"].coef_[0]
@@ -789,7 +867,7 @@ def generate_live_predictions_and_rankings(
     # Build Snapshot + graded 2026-27 map + team betting splits + Last 10 + H2H index
     snapshot_payload, graded_by_id = _build_snapshot_and_graded_2026(oof_2026, odds_map, totals_residuals, now_iso)
     splits_map, last10_map = _build_team_betting_splits_and_last10(oof_2026, odds_map)
-    h2h_index = _build_h2h_lookup(df)
+    h2h_index = _build_h2h_lookup(df, odds_map)
 
     print(f"Fetching NHL gamecenter landings for {len(upcoming_raw)} upcoming games...")
     landings: dict[int, dict[str, Any]] = {}
@@ -823,6 +901,10 @@ def generate_live_predictions_and_rankings(
 
             fk_pair = tuple(sorted((_franchise_key(home_abbrev), _franchise_key(away_abbrev))))
             h2h_games = h2h_index.get(fk_pair, [])
+            h2h_sum = _summarize_h2h(h2h_games, away_abbrev, home_abbrev)
+            a_sp = splits_map.get(away_abbrev) or {}
+            h_sp = splits_map.get(home_abbrev) or {}
+            y_btts_prob = round(float(g.get("btts2Prob", 0.62)) * 100.0, 1)
 
             predicted_games.append(
                 {
@@ -872,6 +954,20 @@ def generate_live_predictions_and_rankings(
                         "grade": gr["ouGrade"],
                         "recommendedUnits": gr["ouRecommendedUnits"],
                     },
+                    "btts2": {
+                        "prob": y_btts_prob,
+                        "isHighlight": bool(y_btts_prob >= 65.0),
+                        "awayScored2L10": int(a_sp.get("scored2L10", 0)),
+                        "awayAllowed2L10": int(a_sp.get("allowed2L10", 0)),
+                        "awayBtts2L10": int(a_sp.get("btts2L10", 0)),
+                        "awayL10Games": int(a_sp.get("l10Games", 10)),
+                        "homeScored2L10": int(h_sp.get("scored2L10", 0)),
+                        "homeAllowed2L10": int(h_sp.get("allowed2L10", 0)),
+                        "homeBtts2L10": int(h_sp.get("btts2L10", 0)),
+                        "homeL10Games": int(h_sp.get("l10Games", 10)),
+                        "h2hBtts2Hits": int(h2h_sum.get("btts2Hits", 0)),
+                        "h2hGames": int(h2h_sum.get("games", 0)),
+                    },
                     "outcome": {
                         "awayGoals": g["awayGoals"],
                         "homeGoals": g["homeGoals"],
@@ -881,6 +977,7 @@ def generate_live_predictions_and_rankings(
                         "mlUnits": gr["mlUnits"],
                         "ouResult": gr["ouResult"],
                         "ouUnits": gr["ouUnits"],
+                        "btts2Actual": bool(g.get("btts2Actual", False)),
                     },
                     "homeGoalie": {
                         "playerId": g["homeGoalieId"],
@@ -961,6 +1058,7 @@ def generate_live_predictions_and_rankings(
         x_sel = np.array([[feats[c] for c in selected_features]], dtype=float)
         x_all = np.array([[feats[c] for c in FEATURE_COLS]], dtype=float)
         x_tot = np.array([[feats[c] for c in TOTAL_FEATURE_COLS]], dtype=float)
+        x_btts = np.array([[feats[c] for c in BTTS2_FEATURE_COLS]], dtype=float)
 
         p_sel = float(lr_sel.predict_proba(x_sel)[0, 1])
         p_all = float(lr_all.predict_proba(x_all)[0, 1])
@@ -977,6 +1075,16 @@ def generate_live_predictions_and_rankings(
         proj_tot = float(
             np.clip(0.70 * tot_ridge.predict(x_tot)[0] + 0.30 * tot_lgb.predict(x_tot)[0], 4.5, 8.0)
         )
+
+        # Both Teams to Score 2+ Goals probability
+        p_btts2 = float(
+            np.clip(
+                0.70 * btts_lr.predict_proba(x_btts)[0, 1] + 0.30 * btts_lgb.predict_proba(x_btts)[0, 1],
+                0.15,
+                0.92,
+            )
+        )
+        btts2_pct = round(p_btts2 * 100.0, 1)
 
         # Match live DraftKings odds
         od = odds_map.get(f"{date_str}|{away_abbrev}|{home_abbrev}")
@@ -1021,6 +1129,9 @@ def generate_live_predictions_and_rankings(
         a_st = standings_map.get(away_abbrev, {})
         fk_pair = tuple(sorted((_franchise_key(home_abbrev), _franchise_key(away_abbrev))))
         h2h_games = h2h_index.get(fk_pair, [])
+        h2h_sum = _summarize_h2h(h2h_games, away_abbrev, home_abbrev)
+        a_sp = splits_map.get(away_abbrev) or {}
+        h_sp = splits_map.get(home_abbrev) or {}
 
         predicted_games.append(
             {
@@ -1073,6 +1184,20 @@ def generate_live_predictions_and_rankings(
                     "confidenceScore": ou_score,
                     "grade": ou_grade,
                     "recommendedUnits": ou_units,
+                },
+                "btts2": {
+                    "prob": btts2_pct,
+                    "isHighlight": bool(btts2_pct >= 65.0),
+                    "awayScored2L10": int(a_sp.get("scored2L10", 0)),
+                    "awayAllowed2L10": int(a_sp.get("allowed2L10", 0)),
+                    "awayBtts2L10": int(a_sp.get("btts2L10", 0)),
+                    "awayL10Games": int(a_sp.get("l10Games", 10)),
+                    "homeScored2L10": int(h_sp.get("scored2L10", 0)),
+                    "homeAllowed2L10": int(h_sp.get("allowed2L10", 0)),
+                    "homeBtts2L10": int(h_sp.get("btts2L10", 0)),
+                    "homeL10Games": int(h_sp.get("l10Games", 10)),
+                    "h2hBtts2Hits": int(h2h_sum.get("btts2Hits", 0)),
+                    "h2hGames": int(h2h_sum.get("games", 0)),
                 },
                 "outcome": None,
                 "homeGoalie": home_goalie_snap,

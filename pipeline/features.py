@@ -125,6 +125,11 @@ TOTAL_FEATURE_COLS: list[str] = [
     "sum_b2b",
 ]
 
+BTTS2_FEATURE_COLS: list[str] = TOTAL_FEATURE_COLS + [
+    "abs_diff_elo",
+    "abs_diff_xg_5on5",
+]
+
 # Franchise continuity mapping for Elo carryover across relocations
 FRANCHISE_MAP = {"ARI": "UTA"}
 
@@ -764,8 +769,8 @@ def build_matchup_dataset() -> tuple[pd.DataFrame, dict[str, Any]]:
         suffixes=("", "_5v5"),
     )
     team_df = team_df.merge(
-        df_pp[["gameId", "team", "iceTime", "xGoalsFor"]].rename(
-            columns={"iceTime": "iceTime_pp", "xGoalsFor": "xGoalsFor_pp"}
+        df_pp[["gameId", "team", "iceTime", "xGoalsFor", "goalsFor"]].rename(
+            columns={"iceTime": "iceTime_pp", "xGoalsFor": "xGoalsFor_pp", "goalsFor": "goalsFor_pp"}
         ),
         on=["gameId", "team"],
         how="left",
@@ -933,8 +938,22 @@ def build_matchup_dataset() -> tuple[pd.DataFrame, dict[str, Any]]:
     games["diff_faceoff_pct_20"] = games["faceoff_pct_20_h"] - games["faceoff_pct_20_a"]
     games["diff_takeaway_giveaway_20"] = games["takeaway_giveaway_20_h"] - games["takeaway_giveaway_20_a"]
 
-    # Combined Total-Goals (O/U) Features (strictly pre-game)
+    # Combined Total-Goals (O/U) & BTTS 2+ Features (strictly pre-game)
     games["total_goals"] = games["home_goals"] + games["away_goals"]
+    games["btts_2plus"] = ((games["home_goals"] >= 2) & (games["away_goals"] >= 2)).astype(int)
+    games["home_sog"] = pd.to_numeric(games["shotsOnGoalFor_h"], errors="coerce").fillna(0).round().astype(int)
+    games["away_sog"] = pd.to_numeric(games["shotsOnGoalFor_a"], errors="coerce").fillna(0).round().astype(int)
+    games["home_pp_goals"] = pd.to_numeric(games["goalsFor_pp_h"], errors="coerce").fillna(0).round().astype(int)
+    games["away_pp_goals"] = pd.to_numeric(games["goalsFor_pp_a"], errors="coerce").fillna(0).round().astype(int)
+    games["home_pp_opp"] = np.maximum(
+        games["home_pp_goals"],
+        pd.to_numeric(games["penaltiesAgainst_h"], errors="coerce").fillna(0).round().astype(int),
+    )
+    games["away_pp_opp"] = np.maximum(
+        games["away_pp_goals"],
+        pd.to_numeric(games["penaltiesAgainst_a"], errors="coerce").fillna(0).round().astype(int),
+    )
+
     games["sum_xgf_60_5on5_20"] = games["xgf_60_5on5_20_h"] + games["xgf_60_5on5_20_a"]
     games["sum_xga_60_5on5_20"] = games["xga_60_5on5_20_h"] + games["xga_60_5on5_20_a"]
     games["sum_hd_xgf_60_20"] = games["hd_xgf_60_20_h"] + games["hd_xgf_60_20_a"]
@@ -950,9 +969,11 @@ def build_matchup_dataset() -> tuple[pd.DataFrame, dict[str, Any]]:
     games["sum_g_svpct_2yr_shrunk"] = games["g_svpct_2yr_shrunk_h"] + games["g_svpct_2yr_shrunk_a"]
     games["sum_g_is_backup"] = games["g_is_backup_h"] + games["g_is_backup_a"]
     games["sum_b2b"] = games["is_b2b_h"] + games["is_b2b_a"]
+    games["abs_diff_elo"] = np.abs(games["diff_elo"])
+    games["abs_diff_xg_5on5"] = np.abs(games["diff_xg_pct_5on5_20"])
 
     # Ensure zero NaNs in feature columns
-    for col in FEATURE_COLS + TOTAL_FEATURE_COLS:
+    for col in FEATURE_COLS + BTTS2_FEATURE_COLS:
         games[col] = pd.to_numeric(games[col], errors="coerce").fillna(0.0)
 
     meta_cols = [
@@ -965,6 +986,13 @@ def build_matchup_dataset() -> tuple[pd.DataFrame, dict[str, Any]]:
         "home_goals",
         "away_goals",
         "total_goals",
+        "btts_2plus",
+        "home_sog",
+        "away_sog",
+        "home_pp_goals",
+        "away_pp_goals",
+        "home_pp_opp",
+        "away_pp_opp",
         "home_win",
         "home_elo",
         "away_elo",
@@ -984,8 +1012,9 @@ def build_matchup_dataset() -> tuple[pd.DataFrame, dict[str, Any]]:
         "rest_days_a",
     ]
 
-    out_df = games[meta_cols + FEATURE_COLS + TOTAL_FEATURE_COLS].copy()
-    print(f"Built matchup dataset: {len(out_df):,} games across seasons {sorted(out_df['season'].unique().tolist())}, {len(FEATURE_COLS)} ML features + {len(TOTAL_FEATURE_COLS)} O/U features.")
+    all_feat_cols = list(dict.fromkeys(FEATURE_COLS + BTTS2_FEATURE_COLS))
+    out_df = games[meta_cols + all_feat_cols].copy()
+    print(f"Built matchup dataset: {len(out_df):,} games across seasons {sorted(out_df['season'].unique().tolist())}, {len(FEATURE_COLS)} ML features + {len(BTTS2_FEATURE_COLS)} O/U & BTTS features.")
 
     live_context = {
         "team_state": latest_team_state,
@@ -1006,7 +1035,7 @@ def extract_live_matchup_features(
     live_context: dict[str, Any],
 ) -> tuple[dict[str, float], dict[str, Any]]:
     """
-    Construct the exact 56 ML + 15 Total Goals feature dictionary for an upcoming NHL game
+    Construct the exact 56 ML + 17 Total Goals / BTTS 2+ feature dictionary for an upcoming NHL game
     using the same formulas as historical training/backtest (zero train/serve skew).
     """
     home_team = normalize_team(home_team)
@@ -1101,7 +1130,7 @@ def extract_live_matchup_features(
         "diff_home_road_split": hs["home_win_pct_split"] - as_["road_win_pct_split"],
         "diff_faceoff_pct_20": hs["faceoff_pct_20"] - as_["faceoff_pct_20"],
         "diff_takeaway_giveaway_20": hs["takeaway_giveaway_20"] - as_["takeaway_giveaway_20"],
-        # Combined Total-Goals (O/U) features
+        # Combined Total-Goals (O/U) & BTTS 2+ features
         "sum_xgf_60_5on5_20": hs["xgf_60_5on5_20"] + as_["xgf_60_5on5_20"],
         "sum_xga_60_5on5_20": hs["xga_60_5on5_20"] + as_["xga_60_5on5_20"],
         "sum_hd_xgf_60_20": hs["hd_xgf_60_20"] + as_["hd_xgf_60_20"],
@@ -1117,6 +1146,8 @@ def extract_live_matchup_features(
         "sum_g_svpct_2yr_shrunk": home_goalie_feats["g_svpct_2yr_shrunk"] + away_goalie_feats["g_svpct_2yr_shrunk"],
         "sum_g_is_backup": home_goalie_feats["g_is_backup"] + away_goalie_feats["g_is_backup"],
         "sum_b2b": h_b2b + a_b2b,
+        "abs_diff_elo": abs(h_elo["elo"] - a_elo["elo"]),
+        "abs_diff_xg_5on5": abs(hs["xg_pct_5on5_20"] - as_["xg_pct_5on5_20"]),
     }
 
     context = {

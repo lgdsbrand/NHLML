@@ -14,6 +14,7 @@ import type {
   BacktestPayload,
   FeatureAnalysisPayload,
   GoalieSnapshot,
+  HeadToHeadGame,
   PowerRankingsPayload,
   PowerRankingTeam,
   PredictedGame,
@@ -24,7 +25,7 @@ import type {
 } from "@/lib/types";
 
 type TabId = "predictions" | "snapshot" | "backtest" | "features" | "rankings";
-type DetailsSubTab = "splits" | "away10" | "home10" | "h2h";
+type DetailsSubTab = "h2h" | "away10" | "home10" | "btts_splits";
 type RankSortKey =
   | "rank"
   | "elo"
@@ -73,6 +74,16 @@ function formatDateShort(dateStr: string): string {
   });
 }
 
+function formatTableDate(dateStr: string): string {
+  const parts = dateStr.split("-").map(Number);
+  if (parts.length !== 3) return dateStr;
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  const mon = dt.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
+  const day = String(parts[2]).padStart(2, "0");
+  const yr = String(parts[0]).slice(-2);
+  return `${mon} ${day}, '${yr}`;
+}
+
 function formatGameTime(utcStr: string): string {
   if (!utcStr) return "Final";
   const dt = new Date(utcStr);
@@ -91,10 +102,10 @@ function formatAmerican(odds: number | null | undefined): string {
   return odds > 0 ? `+${odds}` : `${odds}`;
 }
 
-function calcToWin(stakeDollars: number, odds: number | null | undefined): number {
+function calcToWin(stake: number, odds: number | null | undefined): number {
   const o = odds && odds !== 0 ? odds : -110;
-  if (o > 0) return stakeDollars * (o / 100);
-  return stakeDollars * (100 / Math.abs(o));
+  if (o > 0) return stake * (o / 100);
+  return stake * (100 / Math.abs(o));
 }
 
 function formatMoney(v: number, signed = false): string {
@@ -118,6 +129,12 @@ function formatSvPct(v: number): string {
   return v.toFixed(3).replace(/^0/, "");
 }
 
+function svPctClass(v: number): string {
+  if (v >= 0.908) return "sv-good";
+  if (v < 0.896) return "sv-bad";
+  return "sv-neutral";
+}
+
 function gradeClass(grade: string): string {
   if (grade.startsWith("A")) return "grade-pill grade-a";
   if (grade.startsWith("B")) return "grade-pill grade-b";
@@ -129,6 +146,16 @@ function edgeClass(edge: number | null | undefined): string {
   if (edge >= 1.5) return "edge-badge edge-pos";
   if (edge <= -1.5) return "edge-badge edge-neg";
   return "edge-badge edge-flat";
+}
+
+function cleanCategoryLabel(cat: string): string {
+  return cat.replace(/\s*\(2-Yr\)/gi, "");
+}
+
+function cleanFeatureLabel(label: string): string {
+  return label
+    .replace(/\s*\(2-Yr Blended\)/gi, "")
+    .replace(/\s*\(2-Yr\)/gi, "");
 }
 
 function GoalieAvatar({ src, name }: { src: string; name: string }) {
@@ -190,7 +217,9 @@ function GoalieSideBlock({
           )}
         </div>
         <div className="goalie-stats-line">
-          <span>{formatSvPct(goalie.savePct2Yr)} SV%</span>
+          <span className={svPctClass(goalie.savePct2Yr)}>
+            {formatSvPct(goalie.savePct2Yr)} SV%
+          </span>
           {" · "}
           <span className={goalie.gsax602Yr >= 0 ? "gsax-pos" : "gsax-neg"}>
             {formatGsax(goalie.gsax602Yr)}
@@ -202,49 +231,57 @@ function GoalieSideBlock({
   );
 }
 
-function Last10Table({ games, team }: { games: TeamLast10Game[]; team: string }) {
-  if (!games.length) {
-    return <p style={{ fontSize: "12px", color: "#64748b" }}>No recent games found for {team}.</p>;
+function Screenshot2BoxTable({
+  rows,
+}: {
+  rows: Array<HeadToHeadGame | TeamLast10Game>;
+}) {
+  if (!rows.length) {
+    return <p style={{ fontSize: "12px", color: "#64748b", textAlign: "center" }}>No recent games available.</p>;
   }
   return (
     <div className="table-wrap">
-      <table className="mini-table">
+      <table className="s2-table">
         <thead>
           <tr>
             <th>Date</th>
-            <th>Matchup</th>
-            <th>Score</th>
-            <th>W/L</th>
-            <th>ATS</th>
+            <th>Home</th>
+            <th>Result</th>
+            <th>ML</th>
             <th>O/U</th>
-            <th>Goalie</th>
+            <th>HSOG</th>
+            <th>ASOG</th>
+            <th>HPP</th>
+            <th>APP</th>
           </tr>
         </thead>
         <tbody>
-          {games.map((g) => (
-            <tr key={`${team}-${g.gameId}`}>
-              <td>{g.date.slice(5)}</td>
-              <td>
-                {g.isHome ? "vs" : "@"} {g.opponent}
-              </td>
-              <td>
-                {g.teamGoals}–{g.oppGoals}
-              </td>
-              <td style={{ color: g.won ? "#0d8a55" : "#c81e3a", fontWeight: 700 }}>
-                {g.won ? "W" : "L"}
-              </td>
-              <td style={{ color: g.atsResult === "W" ? "#0d8a55" : "#c81e3a" }}>
-                {g.atsResult} ({g.spread > 0 ? `+${g.spread}` : g.spread})
-              </td>
-              <td style={{ color: g.ouResult === "O" ? "#0f52ba" : g.ouResult === "U" ? "#b45309" : "#64748b" }}>
-                {g.ouResult} ({g.ouLine})
-              </td>
-              <td style={{ fontFamily: "var(--font-sans)", fontSize: "11px" }}>
-                {g.goalieName}
-                {g.goalieBackup ? " (BKP)" : ""}
-              </td>
-            </tr>
-          ))}
+          {rows.map((r) => {
+            const winScore = Math.max(r.homeGoals, r.awayGoals);
+            const loseScore = Math.min(r.homeGoals, r.awayGoals);
+            return (
+              <tr key={`${r.gameId}-${r.date}`}>
+                <td style={{ fontFamily: "var(--font-sans)", color: "#334155" }}>
+                  {formatTableDate(r.date)}
+                </td>
+                <td style={{ fontWeight: 600 }}>{r.homeTeam}</td>
+                <td>
+                  <span className="s2-result-cell">
+                    <img src={r.winnerLogo} alt={r.winner} loading="lazy" />
+                    <span className="s2-score-link">
+                      {winScore} - {loseScore}
+                    </span>
+                  </span>
+                </td>
+                <td>{r.mlDisplay}</td>
+                <td>{r.ouDisplay}</td>
+                <td>{r.hsog}</td>
+                <td>{r.asog}</td>
+                <td>{r.hpp}</td>
+                <td>{r.app}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -256,10 +293,10 @@ function GameCard({
   unitSize,
 }: {
   game: PredictedGame;
-  unitSize: number;
+  unitSize: number | null;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [detailsTab, setDetailsTab] = useState<DetailsSubTab>("splits");
+  const [detailsTab, setDetailsTab] = useState<DetailsSubTab>("h2h");
 
   const homeFav = game.homeWinProb >= 50;
   const pickOdds = game.vegas
@@ -267,14 +304,25 @@ function GameCard({
       ? game.vegas.homeML
       : game.vegas.awayML
     : null;
-  const stakeDollars = game.recommendedUnits * unitSize;
-  const toWinDollars = calcToWin(stakeDollars, pickOdds);
+  const stakeDollars = unitSize !== null ? game.recommendedUnits * unitSize : null;
+  const toWinDollars = stakeDollars !== null ? calcToWin(stakeDollars, pickOdds) : null;
 
   const ouPickOdds = game.vegas
     ? game.totals.pick === "OVER"
       ? game.vegas.overOdds
       : game.vegas.underOdds
     : -110;
+
+  const h2hSum = game.details.h2hSummary;
+  const h2hLeaderLogo =
+    h2hSum.homeWins >= h2hSum.awayWins ? game.homeLogo : game.awayLogo;
+  const h2hLeaderWins = Math.max(h2hSum.homeWins, h2hSum.awayWins);
+  const h2hTrailerWins = Math.min(h2hSum.homeWins, h2hSum.awayWins);
+
+  const awayL10Wins = game.details.awayLast10.filter((x) => x.won).length;
+  const awayL10Losses = game.details.awayLast10.length - awayL10Wins;
+  const homeL10Wins = game.details.homeLast10.filter((x) => x.won).length;
+  const homeL10Losses = game.details.homeLast10.length - homeL10Wins;
 
   return (
     <article className="game-card">
@@ -319,47 +367,50 @@ function GameCard({
           </div>
         )}
 
-        {/* Teams Row with Overall, Road/Home Split, and L10 Records */}
-        <div className="matchup-row">
-          <div className="team-side away">
-            <img src={game.awayLogo} alt={game.awayTeam} className="team-logo" loading="lazy" />
-            <div>
-              <div className="team-abbrev-row">
-                <span className="team-abbrev">{game.awayTeam}</span>
-                {!homeFav && <span className="pick-tag">PICK</span>}
-                {game.context.awayB2B && <span className="b2b-tag">B2B</span>}
+        {/* Screenshot 1 Style Matchup Row: Away | Big Bold @ + Centered OVR/A-H/L10 | Home */}
+        <div className="matchup-row-centered">
+          <div className="team-col">
+            <img src={game.awayLogo} alt={game.awayTeam} className="team-logo-lg" loading="lazy" />
+            <div className="team-col-name">
+              <span>{game.awayTeamName}</span>
+              {!homeFav && <span className="pick-tag">PICK</span>}
+              {game.context.awayB2B && <span className="b2b-tag">B2B</span>}
+            </div>
+            <div className="team-col-meta">
+              Elo {game.context.awayElo.toFixed(0)} · xG {game.context.awayXgPct.toFixed(1)}%
+            </div>
+          </div>
+
+          <div className="center-records-col">
+            <span className="at-symbol-lg">@</span>
+            <div className="center-records-table">
+              <div className="center-rec-row">
+                <span className="center-rec-val-left">{game.awayRecord || "—"}</span>
+                <span className="center-rec-lbl">OVR</span>
+                <span className="center-rec-val-right">{game.homeRecord || "—"}</span>
               </div>
-              <div className="team-records-line">
-                Ovr <strong>{game.awayRecord || "—"}</strong> · Road{" "}
-                <strong>{game.awaySplitRecord || "—"}</strong> · L10{" "}
-                <strong>{game.awayL10 || "—"}</strong>
+              <div className="center-rec-row">
+                <span className="center-rec-val-left">{game.awaySplitRecord || "—"}</span>
+                <span className="center-rec-lbl">A/H</span>
+                <span className="center-rec-val-right">{game.homeSplitRecord || "—"}</span>
               </div>
-              <div className="team-sub">
-                Elo <span className="mono">{game.context.awayElo.toFixed(0)}</span> · 5v5 xG{" "}
-                <span className="mono">{game.context.awayXgPct.toFixed(1)}%</span>
+              <div className="center-rec-row">
+                <span className="center-rec-val-left">{game.awayL10 || "—"}</span>
+                <span className="center-rec-lbl">L10</span>
+                <span className="center-rec-val-right">{game.homeL10 || "—"}</span>
               </div>
             </div>
           </div>
 
-          <div className="vs-center">@</div>
-
-          <div className="team-side home">
-            <img src={game.homeLogo} alt={game.homeTeam} className="team-logo" loading="lazy" />
-            <div>
-              <div className="team-abbrev-row">
-                {game.context.homeB2B && <span className="b2b-tag">B2B</span>}
-                {homeFav && <span className="pick-tag">PICK</span>}
-                <span className="team-abbrev">{game.homeTeam}</span>
-              </div>
-              <div className="team-records-line">
-                Ovr <strong>{game.homeRecord || "—"}</strong> · Home{" "}
-                <strong>{game.homeSplitRecord || "—"}</strong> · L10{" "}
-                <strong>{game.homeL10 || "—"}</strong>
-              </div>
-              <div className="team-sub">
-                Elo <span className="mono">{game.context.homeElo.toFixed(0)}</span> · 5v5 xG{" "}
-                <span className="mono">{game.context.homeXgPct.toFixed(1)}%</span>
-              </div>
+          <div className="team-col">
+            <img src={game.homeLogo} alt={game.homeTeam} className="team-logo-lg" loading="lazy" />
+            <div className="team-col-name">
+              {game.context.homeB2B && <span className="b2b-tag">B2B</span>}
+              {homeFav && <span className="pick-tag">PICK</span>}
+              <span>{game.homeTeamName}</span>
+            </div>
+            <div className="team-col-meta">
+              Elo {game.context.homeElo.toFixed(0)} · xG {game.context.homeXgPct.toFixed(1)}%
             </div>
           </div>
         </div>
@@ -448,24 +499,21 @@ function GameCard({
           <div className="odds-col">
             <span className="odds-col-lbl">Model Stake Sizing</span>
             <span className="odds-col-val">
-              {game.predictedWinner} · {game.recommendedUnits.toFixed(1)}u ({formatMoney(stakeDollars)})
+              {game.predictedWinner} · {game.recommendedUnits.toFixed(1)}u
+              {stakeDollars !== null ? ` (${formatMoney(stakeDollars)})` : ""}
             </span>
             <span className="odds-col-sub">
-              {pickOdds !== null
+              {toWinDollars !== null && pickOdds !== null
                 ? `To Win ${formatMoney(toWinDollars)} @ ${formatAmerican(pickOdds)}`
-                : `Puck Line: ${game.vegas?.homeSpread ?? -1.5}`}
+                : `Enter Unit $ above · PL ${game.vegas?.homeSpread ?? -1.5}`}
             </span>
           </div>
         </div>
 
-        {/* Projected 2-Season Starting Goalies */}
+        {/* Starting Goalies Strip (No "2-Yr" wording, Color-Coded Save%) */}
         <div className="goalie-strip">
           <GoalieSideBlock goalie={game.awayGoalie} side="away" />
-          <div className="goalie-divider">
-            2-YR
-            <br />
-            GOALIES
-          </div>
+          <div className="goalie-divider">GOALIES</div>
           <GoalieSideBlock goalie={game.homeGoalie} side="home" />
         </div>
 
@@ -477,7 +525,7 @@ function GameCard({
               return (
                 <span key={f.feature} className="factor-chip">
                   <span className={`factor-dot ${isHome ? "home" : "away"}`} />
-                  <strong>{f.favors}</strong> {f.label}
+                  <strong>{f.favors}</strong> {cleanFeatureLabel(f.label)}
                 </span>
               );
             })}
@@ -486,10 +534,12 @@ function GameCard({
 
         {/* Expandable Details Dropdown Toggle */}
         <div className="details-toggle-row">
-          <span className="mono" style={{ fontSize: "11px", color: "#64748b" }}>
-            H2H (L{game.details.h2hSummary.games}): {game.awayTeam} {game.details.h2hSummary.awayWins}–
-            {game.details.h2hSummary.homeWins} {game.homeTeam} · Avg Tot{" "}
-            {game.details.h2hSummary.avgTotal.toFixed(1)}
+          <span className="mono" style={{ fontSize: "11px", color: "#475569" }}>
+            BTTS 2+:{" "}
+            <strong style={{ color: game.btts2.prob >= 65 ? "#0d8a55" : "#0b192c" }}>
+              {game.btts2.prob.toFixed(1)}%
+            </strong>{" "}
+            · H2H: {game.awayTeam} {h2hSum.awayWins}–{h2hSum.homeWins} {game.homeTeam}
           </span>
           <button
             id={`details-btn-${game.gameId}`}
@@ -497,191 +547,306 @@ function GameCard({
             className={`details-btn ${detailsOpen ? "open" : ""}`}
             onClick={() => setDetailsOpen(!detailsOpen)}
           >
-            {detailsOpen ? "Hide Details ▲" : "Details & Splits ▾"}
+            {detailsOpen ? "Hide Matchup Details ▲" : "View Matchup Details ▾"}
           </button>
         </div>
 
-        {/* Expandable Details Drawer: Betting Splits, Last 10 Overall, Last 10 H2H */}
+        {/* Screenshot 2 Style Expandable Matchup Details Drawer */}
         {detailsOpen && (
-          <div className="details-drawer">
-            <div className="details-subtabs">
+          <div className="s2-details-wrap">
+            <div className="s2-tabs">
               <button
                 type="button"
-                className={`subtab-btn ${detailsTab === "splits" ? "active" : ""}`}
-                onClick={() => setDetailsTab("splits")}
-              >
-                ATS &amp; O/U Splits
-              </button>
-              <button
-                type="button"
-                className={`subtab-btn ${detailsTab === "away10" ? "active" : ""}`}
-                onClick={() => setDetailsTab("away10")}
-              >
-                {game.awayTeam} Last 10
-              </button>
-              <button
-                type="button"
-                className={`subtab-btn ${detailsTab === "home10" ? "active" : ""}`}
-                onClick={() => setDetailsTab("home10")}
-              >
-                {game.homeTeam} Last 10
-              </button>
-              <button
-                type="button"
-                className={`subtab-btn ${detailsTab === "h2h" ? "active" : ""}`}
+                className={`s2-tab-btn ${detailsTab === "h2h" ? "active" : ""}`}
                 onClick={() => setDetailsTab("h2h")}
               >
-                Last 10 H2H ({game.details.headToHead.length})
+                HEAD-TO-HEAD
+              </button>
+              <button
+                type="button"
+                className={`s2-tab-btn ${detailsTab === "away10" ? "active" : ""}`}
+                onClick={() => setDetailsTab("away10")}
+              >
+                <img src={game.awayLogo} alt={game.awayTeam} className="s2-tab-logo" />
+                {game.awayTeamName}
+              </button>
+              <button
+                type="button"
+                className={`s2-tab-btn ${detailsTab === "home10" ? "active" : ""}`}
+                onClick={() => setDetailsTab("home10")}
+              >
+                <img src={game.homeLogo} alt={game.homeTeam} className="s2-tab-logo" />
+                {game.homeTeamName}
+              </button>
+              <button
+                type="button"
+                className={`s2-tab-btn ${detailsTab === "btts_splits" ? "active" : ""}`}
+                onClick={() => setDetailsTab("btts_splits")}
+              >
+                BTTS 2+ &amp; SPLITS
               </button>
             </div>
 
-            {detailsTab === "splits" && (
-              <div className="splits-compare">
-                <div className="split-box">
-                  <div className="split-box-title">{game.awayTeam} Betting Splits (2026–27)</div>
-                  {game.details.awayBettingSplits ? (
-                    <>
-                      <div className="split-row">
-                        <span>ATS Overall (Puck Line)</span>
-                        <strong>{game.details.awayBettingSplits.atsOverall}</strong>
-                      </div>
-                      <div className="split-row">
-                        <span>ATS Road / Last 10</span>
-                        <strong>
-                          {game.details.awayBettingSplits.atsAway} · L10 {game.details.awayBettingSplits.atsL10}
-                        </strong>
-                      </div>
-                      <div className="split-row">
-                        <span>O/U Overall</span>
-                        <strong>{game.details.awayBettingSplits.ouOverall}</strong>
-                      </div>
-                      <div className="split-row">
-                        <span>O/U Road / Last 10</span>
-                        <strong>
-                          {game.details.awayBettingSplits.ouAway} · L10 {game.details.awayBettingSplits.ouL10}
-                        </strong>
-                      </div>
-                      <div className="split-row">
-                        <span>Avg GF / GA (Total)</span>
-                        <strong>
-                          {game.details.awayBettingSplits.avgGF.toFixed(2)} /{" "}
-                          {game.details.awayBettingSplits.avgGA.toFixed(2)} (
-                          {game.details.awayBettingSplits.avgTotalGoals.toFixed(2)})
-                        </strong>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="split-row">No split data yet</div>
-                  )}
+            {detailsTab === "h2h" && (
+              <>
+                <div className="s2-heading">Head-To-Head • Last {h2hSum.games}</div>
+                <div className="s2-summary-boxes">
+                  <div className="s2-sky-box">
+                    <span className="s2-sky-lbl">Win / Loss</span>
+                    <span className="s2-sky-val">
+                      {h2hLeaderWins}-{h2hTrailerWins}
+                      <img src={h2hLeaderLogo} alt="Leader" />
+                    </span>
+                  </div>
+                  <div className="s2-sky-box">
+                    <span className="s2-sky-lbl">Over / Under</span>
+                    <span className="s2-sky-val">
+                      {h2hSum.overs6}-{h2hSum.unders6}-{h2hSum.pushes6}
+                      <span className="s2-trend-icon">↗</span>
+                    </span>
+                  </div>
+                  <div className="s2-sky-box">
+                    <span className="s2-sky-lbl">Both Score 2+</span>
+                    <span className="s2-sky-val">
+                      {h2hSum.btts2Hits}-{Math.max(0, h2hSum.games - h2hSum.btts2Hits)}
+                      <span style={{ fontSize: "12px", color: "#0284c7" }}>
+                        ({game.btts2.prob.toFixed(0)}%)
+                      </span>
+                    </span>
+                  </div>
                 </div>
-
-                <div className="split-box">
-                  <div className="split-box-title">{game.homeTeam} Betting Splits (2026–27)</div>
-                  {game.details.homeBettingSplits ? (
-                    <>
-                      <div className="split-row">
-                        <span>ATS Overall (Puck Line)</span>
-                        <strong>{game.details.homeBettingSplits.atsOverall}</strong>
-                      </div>
-                      <div className="split-row">
-                        <span>ATS Home / Last 10</span>
-                        <strong>
-                          {game.details.homeBettingSplits.atsHome} · L10 {game.details.homeBettingSplits.atsL10}
-                        </strong>
-                      </div>
-                      <div className="split-row">
-                        <span>O/U Overall</span>
-                        <strong>{game.details.homeBettingSplits.ouOverall}</strong>
-                      </div>
-                      <div className="split-row">
-                        <span>O/U Home / Last 10</span>
-                        <strong>
-                          {game.details.homeBettingSplits.ouHome} · L10 {game.details.homeBettingSplits.ouL10}
-                        </strong>
-                      </div>
-                      <div className="split-row">
-                        <span>Avg GF / GA (Total)</span>
-                        <strong>
-                          {game.details.homeBettingSplits.avgGF.toFixed(2)} /{" "}
-                          {game.details.homeBettingSplits.avgGA.toFixed(2)} (
-                          {game.details.homeBettingSplits.avgTotalGoals.toFixed(2)})
-                        </strong>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="split-row">No split data yet</div>
-                  )}
-                </div>
-              </div>
+                <Screenshot2BoxTable rows={game.details.headToHead} />
+              </>
             )}
 
             {detailsTab === "away10" && (
-              <Last10Table games={game.details.awayLast10} team={game.awayTeam} />
+              <>
+                <div className="s2-heading">{game.awayTeamName} • Last 10</div>
+                <div className="s2-summary-boxes">
+                  <div className="s2-sky-box">
+                    <span className="s2-sky-lbl">Win / Loss (L10)</span>
+                    <span className="s2-sky-val">
+                      {awayL10Wins}-{awayL10Losses}
+                      <img src={game.awayLogo} alt={game.awayTeam} />
+                    </span>
+                  </div>
+                  {game.details.awayBettingSplits && (
+                    <>
+                      <div className="s2-sky-box">
+                        <span className="s2-sky-lbl">Over / Under (L10)</span>
+                        <span className="s2-sky-val">
+                          {game.details.awayBettingSplits.ouL10}
+                          <span className="s2-trend-icon">↗</span>
+                        </span>
+                      </div>
+                      <div className="s2-sky-box">
+                        <span className="s2-sky-lbl">ATS (L10)</span>
+                        <span className="s2-sky-val">
+                          {game.details.awayBettingSplits.atsL10}
+                        </span>
+                      </div>
+                      <div className="s2-sky-box">
+                        <span className="s2-sky-lbl">Scored 2+ (L10)</span>
+                        <span className="s2-sky-val">
+                          {game.btts2.awayScored2L10}/{game.btts2.awayL10Games}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
+                <Screenshot2BoxTable rows={game.details.awayLast10} />
+              </>
             )}
 
             {detailsTab === "home10" && (
-              <Last10Table games={game.details.homeLast10} team={game.homeTeam} />
+              <>
+                <div className="s2-heading">{game.homeTeamName} • Last 10</div>
+                <div className="s2-summary-boxes">
+                  <div className="s2-sky-box">
+                    <span className="s2-sky-lbl">Win / Loss (L10)</span>
+                    <span className="s2-sky-val">
+                      {homeL10Wins}-{homeL10Losses}
+                      <img src={game.homeLogo} alt={game.homeTeam} />
+                    </span>
+                  </div>
+                  {game.details.homeBettingSplits && (
+                    <>
+                      <div className="s2-sky-box">
+                        <span className="s2-sky-lbl">Over / Under (L10)</span>
+                        <span className="s2-sky-val">
+                          {game.details.homeBettingSplits.ouL10}
+                          <span className="s2-trend-icon">↗</span>
+                        </span>
+                      </div>
+                      <div className="s2-sky-box">
+                        <span className="s2-sky-lbl">ATS (L10)</span>
+                        <span className="s2-sky-val">
+                          {game.details.homeBettingSplits.atsL10}
+                        </span>
+                      </div>
+                      <div className="s2-sky-box">
+                        <span className="s2-sky-lbl">Scored 2+ (L10)</span>
+                        <span className="s2-sky-val">
+                          {game.btts2.homeScored2L10}/{game.btts2.homeL10Games}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
+                <Screenshot2BoxTable rows={game.details.homeLast10} />
+              </>
             )}
 
-            {detailsTab === "h2h" && (
-              <div>
-                <div
-                  className="mono"
-                  style={{
-                    fontSize: "11.5px",
-                    marginBottom: "8px",
-                    color: "#334155",
-                    background: "#eef2f7",
-                    padding: "6px 10px",
-                    borderRadius: "6px",
-                  }}
-                >
-                  Last {game.details.h2hSummary.games} Meetings: <strong>{game.awayTeam}</strong>{" "}
-                  {game.details.h2hSummary.awayWins} – <strong>{game.homeTeam}</strong>{" "}
-                  {game.details.h2hSummary.homeWins} · Avg Total{" "}
-                  <strong>{game.details.h2hSummary.avgTotal.toFixed(2)}</strong> · Over/Under 6.0:{" "}
-                  <strong>
-                    {game.details.h2hSummary.overs6}-{game.details.h2hSummary.unders6}
-                    {game.details.h2hSummary.pushes6 > 0 ? `-${game.details.h2hSummary.pushes6}` : ""}
-                  </strong>
+            {detailsTab === "btts_splits" && (
+              <>
+                {/* Dedicated Both Teams to Score 2+ Goals Breakdown */}
+                <div className="btts-detail-box">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    <strong style={{ fontSize: "13px", color: "#0b192c" }}>
+                      Both Teams to Score 2+ Goals (BTTS 2+)
+                    </strong>
+                    <span
+                      className="btts-prob-pill"
+                      style={{ background: game.btts2.prob >= 65 ? "#0d8a55" : "#475569" }}
+                    >
+                      Model Prob: {game.btts2.prob.toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="btts-detail-grid">
+                    <div className="btts-stat-tile">
+                      <div className="split-box-title">{game.awayTeam} Last {game.btts2.awayL10Games}</div>
+                      <div className="split-row">
+                        <span>Scored 2+ Goals</span>
+                        <strong>
+                          {game.btts2.awayScored2L10}/{game.btts2.awayL10Games} (
+                          {Math.round((game.btts2.awayScored2L10 / Math.max(game.btts2.awayL10Games, 1)) * 100)}%)
+                        </strong>
+                      </div>
+                      <div className="split-row">
+                        <span>Allowed 2+ Goals</span>
+                        <strong>
+                          {game.btts2.awayAllowed2L10}/{game.btts2.awayL10Games}
+                        </strong>
+                      </div>
+                      <div className="split-row">
+                        <span>Game BTTS 2+ Hit</span>
+                        <strong>
+                          {game.btts2.awayBtts2L10}/{game.btts2.awayL10Games} (
+                          {Math.round((game.btts2.awayBtts2L10 / Math.max(game.btts2.awayL10Games, 1)) * 100)}%)
+                        </strong>
+                      </div>
+                    </div>
+
+                    <div className="btts-stat-tile">
+                      <div className="split-box-title">{game.homeTeam} Last {game.btts2.homeL10Games}</div>
+                      <div className="split-row">
+                        <span>Scored 2+ Goals</span>
+                        <strong>
+                          {game.btts2.homeScored2L10}/{game.btts2.homeL10Games} (
+                          {Math.round((game.btts2.homeScored2L10 / Math.max(game.btts2.homeL10Games, 1)) * 100)}%)
+                        </strong>
+                      </div>
+                      <div className="split-row">
+                        <span>Allowed 2+ Goals</span>
+                        <strong>
+                          {game.btts2.homeAllowed2L10}/{game.btts2.homeL10Games}
+                        </strong>
+                      </div>
+                      <div className="split-row">
+                        <span>Game BTTS 2+ Hit</span>
+                        <strong>
+                          {game.btts2.homeBtts2L10}/{game.btts2.homeL10Games} (
+                          {Math.round((game.btts2.homeBtts2L10 / Math.max(game.btts2.homeL10Games, 1)) * 100)}%)
+                        </strong>
+                      </div>
+                    </div>
+
+                    <div className="btts-stat-tile">
+                      <div className="split-box-title">Head-to-Head BTTS 2+</div>
+                      <div className="split-row">
+                        <span>Last {game.btts2.h2hGames} H2H Hit</span>
+                        <strong>
+                          {game.btts2.h2hBtts2Hits}/{game.btts2.h2hGames} (
+                          {Math.round((game.btts2.h2hBtts2Hits / Math.max(game.btts2.h2hGames, 1)) * 100)}%)
+                        </strong>
+                      </div>
+                      <div className="split-row">
+                        <span>Avg H2H Total</span>
+                        <strong>{h2hSum.avgTotal.toFixed(2)} goals</strong>
+                      </div>
+                      <div className="split-row">
+                        <span>Status</span>
+                        <strong style={{ color: game.btts2.prob >= 65 ? "#0d8a55" : "#64748b" }}>
+                          {game.btts2.prob >= 65 ? "65%+ Highlight" : "Below 65%"}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <div className="table-wrap">
-                  <table className="mini-table">
-                    <thead>
-                      <tr>
-                        <th>Date</th>
-                        <th>Matchup</th>
-                        <th>Final</th>
-                        <th>Tot</th>
-                        <th>Goalies</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {game.details.headToHead.map((h) => (
-                        <tr key={h.gameId}>
-                          <td>{h.date}</td>
-                          <td>
-                            <span style={{ fontWeight: h.winner === h.awayTeam ? 700 : 400 }}>
-                              {h.awayTeam}
-                            </span>{" "}
-                            @{" "}
-                            <span style={{ fontWeight: h.winner === h.homeTeam ? 700 : 400 }}>
-                              {h.homeTeam}
-                            </span>
-                          </td>
-                          <td>
-                            {h.awayGoals}–{h.homeGoals}
-                          </td>
-                          <td>{h.totalGoals}</td>
-                          <td style={{ fontFamily: "var(--font-sans)", fontSize: "11px" }}>
-                            {h.awayGoalie} vs {h.homeGoalie}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+
+                {/* ATS & O/U Betting Splits */}
+                <div className="splits-compare">
+                  <div className="split-box">
+                    <div className="split-box-title">{game.awayTeam} Betting Splits</div>
+                    {game.details.awayBettingSplits ? (
+                      <>
+                        <div className="split-row">
+                          <span>ATS Overall (Puck Line)</span>
+                          <strong>{game.details.awayBettingSplits.atsOverall}</strong>
+                        </div>
+                        <div className="split-row">
+                          <span>ATS Road / Last 10</span>
+                          <strong>
+                            {game.details.awayBettingSplits.atsAway} · L10 {game.details.awayBettingSplits.atsL10}
+                          </strong>
+                        </div>
+                        <div className="split-row">
+                          <span>O/U Overall</span>
+                          <strong>{game.details.awayBettingSplits.ouOverall}</strong>
+                        </div>
+                        <div className="split-row">
+                          <span>O/U Road / Last 10</span>
+                          <strong>
+                            {game.details.awayBettingSplits.ouAway} · L10 {game.details.awayBettingSplits.ouL10}
+                          </strong>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="split-row">No split data yet</div>
+                    )}
+                  </div>
+
+                  <div className="split-box">
+                    <div className="split-box-title">{game.homeTeam} Betting Splits</div>
+                    {game.details.homeBettingSplits ? (
+                      <>
+                        <div className="split-row">
+                          <span>ATS Overall (Puck Line)</span>
+                          <strong>{game.details.homeBettingSplits.atsOverall}</strong>
+                        </div>
+                        <div className="split-row">
+                          <span>ATS Home / Last 10</span>
+                          <strong>
+                            {game.details.homeBettingSplits.atsHome} · L10 {game.details.homeBettingSplits.atsL10}
+                          </strong>
+                        </div>
+                        <div className="split-row">
+                          <span>O/U Overall</span>
+                          <strong>{game.details.homeBettingSplits.ouOverall}</strong>
+                        </div>
+                        <div className="split-row">
+                          <span>O/U Home / Last 10</span>
+                          <strong>
+                            {game.details.homeBettingSplits.ouHome} · L10 {game.details.homeBettingSplits.ouL10}
+                          </strong>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="split-row">No split data yet</div>
+                    )}
+                  </div>
                 </div>
-              </div>
+              </>
             )}
           </div>
         )}
@@ -699,8 +864,8 @@ export default function DashboardClient({
 }: Props) {
   const [activeTab, setActiveTab] = useState<TabId>("predictions");
 
-  // Persistent Unit Size ($) Calculator (SSR-safe via useSyncExternalStore)
-  const unitSize = useSyncExternalStore(
+  // Top-right Blank Unit Size ($) Input (starts blank, persists if user enters a value)
+  const unitInputStr = useSyncExternalStore(
     (onStoreChange) => {
       window.addEventListener("storage", onStoreChange);
       window.addEventListener("nhlml-unit-change", onStoreChange);
@@ -711,20 +876,25 @@ export default function DashboardClient({
     },
     () => {
       try {
-        const saved = window.localStorage.getItem("nhlml_unit_size");
-        const parsed = saved ? Number(saved) : 100;
-        return Number.isFinite(parsed) && parsed > 0 ? parsed : 100;
+        return window.localStorage.getItem("nhlml_unit_input") ?? "";
       } catch {
-        return 100;
+        return "";
       }
     },
-    () => 100
+    () => ""
   );
 
-  const updateUnitSize = (val: number) => {
-    const clean = Math.max(1, Math.min(100000, Math.round(val)));
+  const unitSize: number | null = useMemo(() => {
+    const trimmed = unitInputStr.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }, [unitInputStr]);
+
+  const handleUnitInputChange = (raw: string) => {
+    const cleaned = raw.replace(/[^0-9.]/g, "");
     try {
-      window.localStorage.setItem("nhlml_unit_size", String(clean));
+      window.localStorage.setItem("nhlml_unit_input", cleaned);
       window.dispatchEvent(new Event("nhlml-unit-change"));
     } catch {
       // ignore storage errors
@@ -734,17 +904,17 @@ export default function DashboardClient({
   // Interactive Suggested Play Filter Rules
   const [rules, setRules] = useState<SuggestedPlayRules>(
     predictions.defaultRules ?? {
-      minConfidence: 60,
-      minEdge: 2.0,
+      minConfidence: 68,
+      minEdge: 2.5,
       minOdds: -220,
-      maxOdds: 180,
+      maxOdds: 165,
     }
   );
   const [includeMLPlays, setIncludeMLPlays] = useState<boolean>(true);
   const [includeOUPlays, setIncludeOUPlays] = useState<boolean>(true);
   const [showRulesBar, setShowRulesBar] = useState<boolean>(true);
 
-  // Schedule Dates (Yesterday + Today + Tomorrow + 2 Days Ahead)
+  // 4-Day Schedule Dates
   const scheduleDates = useMemo(() => {
     const counts = new Map<string, { count: number; isYesterday: boolean; isToday: boolean }>();
     for (const g of predictions.games) {
@@ -792,14 +962,20 @@ export default function DashboardClient({
     });
   }, [dateFilteredGames, selectedTier, gameSearch]);
 
-  // Compute Suggested Plays dynamically for the selected date using active rules!
+  // High-Probability (65%+) Both Teams to Score 2+ Goals section for the selected date
+  const btts2Highlights = useMemo(() => {
+    return dateFilteredGames
+      .filter((g) => g.btts2 && g.btts2.prob >= 65.0)
+      .sort((a, b) => b.btts2.prob - a.btts2.prob);
+  }, [dateFilteredGames]);
+
+  // Compute Suggested Plays dynamically for the selected date
   const suggestedPlaysForDate = useMemo<ComputedSuggestedPlay[]>(() => {
     const plays: ComputedSuggestedPlay[] = [];
     for (const g of dateFilteredGames) {
       if (!g.vegas) continue;
       const homeFav = g.homeWinProb >= 50;
 
-      // Moneyline candidate
       if (includeMLPlays) {
         const mlOdds = homeFav ? g.vegas.homeML : g.vegas.awayML;
         const vegasProb = homeFav ? g.vegas.homeNoVigProb : g.vegas.awayNoVigProb;
@@ -836,7 +1012,6 @@ export default function DashboardClient({
         }
       }
 
-      // Over/Under candidate
       if (includeOUPlays && g.vegas.overUnder !== null) {
         const pickOver = g.totals.pick === "OVER";
         const ouOdds = pickOver ? g.vegas.overOdds : g.vegas.underOdds;
@@ -940,7 +1115,7 @@ export default function DashboardClient({
 
   return (
     <div>
-      {/* Top Navigation Header */}
+      {/* Top Navigation Header — Top-Right Replaced with Blank Unit Input */}
       <header className="site-header">
         <div className="header-inner">
           <div className="header-top">
@@ -949,27 +1124,26 @@ export default function DashboardClient({
               <div>
                 <h1 className="brand-title">NHLML Analytics</h1>
                 <div className="brand-sub">
-                  5-Yr Walk-Forward Model · 2-Season Starting Goalies · DraftKings Live Odds ({predictions.season})
+                  Walk-Forward NHL Model · Starting Goalies · DraftKings Live Odds ({predictions.season})
                 </div>
               </div>
             </div>
 
-            <div className="header-meta">
-              <div className="header-stat">
-                <span className="header-stat-label">YTD Moneyline</span>
-                <span className="header-stat-val">
-                  {snapshot.moneyline.wins}-{snapshot.moneyline.losses} ({snapshot.moneyline.winPct.toFixed(1)}%)
-                </span>
-              </div>
-              <div className="header-stat">
-                <span className="header-stat-label">YTD Suggested Plays</span>
-                <span className="header-stat-val" style={{ color: snapshot.suggestedPlays.netUnits >= 0 ? "#4ade80" : "#fca5a5" }}>
-                  {snapshot.suggestedPlays.wins}-{snapshot.suggestedPlays.losses} ({formatUnits(snapshot.suggestedPlays.netUnits)})
-                </span>
-              </div>
-              <div className="header-stat">
-                <span className="header-stat-label">5-Yr Walk-Forward LL</span>
-                <span className="header-stat-val">{ensModel.logLoss5yr.toFixed(5)}</span>
+            <div className="header-unit-box">
+              <label htmlFor="unit-size-input" className="header-unit-label">
+                Unit Size
+              </label>
+              <div className="header-unit-input-wrap">
+                <span className="header-unit-dollar">$</span>
+                <input
+                  id="unit-size-input"
+                  type="text"
+                  inputMode="decimal"
+                  className="header-unit-input"
+                  placeholder="Enter unit..."
+                  value={unitInputStr}
+                  onChange={(e) => handleUnitInputChange(e.target.value)}
+                />
               </div>
             </div>
           </div>
@@ -1020,48 +1194,6 @@ export default function DashboardClient({
       </header>
 
       <main className="main-container">
-        {/* Persistent Unit Size ($) Calculator Bar on Slate & Snapshot Tabs */}
-        {(activeTab === "predictions" || activeTab === "snapshot") && (
-          <div className="unit-bar">
-            <div className="unit-bar-left">
-              <span className="unit-label">Your Unit Size (1u):</span>
-              <div className="unit-input-wrap">
-                <span className="unit-dollar">$</span>
-                <input
-                  id="unit-size-input"
-                  type="number"
-                  min={1}
-                  max={100000}
-                  step={5}
-                  className="unit-input"
-                  value={unitSize}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0) updateUnitSize(v || 1);
-                  }}
-                />
-              </div>
-              <div className="unit-presets">
-                {[25, 50, 100, 250, 500].map((amt) => (
-                  <button
-                    key={amt}
-                    type="button"
-                    className={`unit-preset-btn ${unitSize === amt ? "active" : ""}`}
-                    onClick={() => updateUnitSize(amt)}
-                  >
-                    ${amt}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="mono" style={{ fontSize: "12px", color: "#475569" }}>
-              Sizing scales automatically by Confidence &amp; Edge: <strong>0.5u ({formatMoney(unitSize * 0.5)})</strong> to{" "}
-              <strong>2.5u ({formatMoney(unitSize * 2.5)})</strong> · Live odds via{" "}
-              <strong>{snapshot.oddsProvider}</strong>
-            </div>
-          </div>
-        )}
-
         {/* ================= TAB 1: SLATE & SUGGESTED PLAYS ================= */}
         {activeTab === "predictions" && (
           <section>
@@ -1223,13 +1355,13 @@ export default function DashboardClient({
               {suggestedPlaysForDate.length === 0 ? (
                 <div style={{ fontSize: "13px", color: "#64748b", padding: "8px 2px" }}>
                   No plays on this date meet all active filter rules (Confidence ≥ {rules.minConfidence}, Edge ≥{" "}
-                  {rules.minEdge}%, Odds {formatAmerican(rules.minOdds)} to {formatAmerican(rules.maxOdds)}). Note: Vegas lines typically post 24–36 hours ahead, or you can relax the rules above.
+                  {rules.minEdge}%, Odds {formatAmerican(rules.minOdds)} to {formatAmerican(rules.maxOdds)}).
                 </div>
               ) : (
                 <div className="suggested-grid">
                   {suggestedPlaysForDate.map((p) => {
-                    const stake = p.units * unitSize;
-                    const toWin = calcToWin(stake, p.odds);
+                    const stake = unitSize !== null ? p.units * unitSize : null;
+                    const toWin = stake !== null ? calcToWin(stake, p.odds) : null;
                     return (
                       <div key={p.id} className="suggested-card">
                         <div className="suggested-top">
@@ -1263,12 +1395,16 @@ export default function DashboardClient({
                         <div className="suggested-metrics">
                           <span className="edge-badge edge-pos">+{p.edge.toFixed(1)}% Edge</span>
                           <span className="stake-pill">
-                            {p.units.toFixed(1)}u · {formatMoney(stake)}
+                            {p.units.toFixed(1)}u{stake !== null ? ` · ${formatMoney(stake)}` : ""}
                           </span>
                           <span style={{ color: "#0d8a55", fontWeight: 600 }}>
                             {p.isCompleted && p.actualUnits !== undefined
-                              ? formatMoney(p.actualUnits * unitSize, true)
-                              : `Win ${formatMoney(toWin)}`}
+                              ? unitSize !== null
+                                ? formatMoney(p.actualUnits * unitSize, true)
+                                : formatUnits(p.actualUnits)
+                              : toWin !== null
+                                ? `Win ${formatMoney(toWin)}`
+                                : `Win ${calcToWin(p.units, p.odds).toFixed(2)}u`}
                           </span>
                         </div>
                       </div>
@@ -1278,7 +1414,53 @@ export default function DashboardClient({
               )}
             </div>
 
-            {/* Confidence Tier Quick Filter */}
+            {/* Dedicated Section: Both Teams to Score 2+ Goals (65%+ Probability) */}
+            {btts2Highlights.length > 0 && (
+              <div className="btts-panel" id="btts2-highlights-section">
+                <div className="suggested-head" style={{ marginBottom: 4 }}>
+                  <div>
+                    <h2 className="panel-title">
+                      Both Teams to Score 2+ Goals — 65%+ Plays ({btts2Highlights.length})
+                    </h2>
+                    <p className="panel-sub">
+                      Matchups projecting ≥ 65% probability for both clubs to score at least 2 goals, with Last-10 hit rates
+                    </p>
+                  </div>
+                </div>
+                <div className="btts-grid">
+                  {btts2Highlights.map((g) => (
+                    <div key={`btts-${g.gameId}`} className="btts-card">
+                      <div className="suggested-top">
+                        <span style={{ fontWeight: 700, fontSize: "14px", color: "#0b192c" }}>
+                          {g.awayTeam} @ {g.homeTeam}
+                        </span>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                          {g.isCompleted && g.outcome && (
+                            <span className={g.outcome.btts2Actual ? "hit-badge" : "miss-badge"}>
+                              {g.outcome.btts2Actual ? "HIT" : "MISS"}
+                            </span>
+                          )}
+                          <span className="btts-prob-pill">{g.btts2.prob.toFixed(1)}%</span>
+                        </div>
+                      </div>
+                      <div className="mono" style={{ fontSize: "11.5px", color: "#334155" }}>
+                        {g.awayTeam} L10: Scored 2+ <strong>{g.btts2.awayScored2L10}/{g.btts2.awayL10Games}</strong> · BTTS{" "}
+                        <strong>{g.btts2.awayBtts2L10}/{g.btts2.awayL10Games}</strong>
+                      </div>
+                      <div className="mono" style={{ fontSize: "11.5px", color: "#334155" }}>
+                        {g.homeTeam} L10: Scored 2+ <strong>{g.btts2.homeScored2L10}/{g.btts2.homeL10Games}</strong> · BTTS{" "}
+                        <strong>{g.btts2.homeBtts2L10}/{g.btts2.homeL10Games}</strong>
+                      </div>
+                      <div className="mono" style={{ fontSize: "11px", color: "#0d8a55", fontWeight: 600 }}>
+                        H2H BTTS 2+: {g.btts2.h2hBtts2Hits}/{g.btts2.h2hGames} · Proj Total {g.totals.projectedTotal.toFixed(2)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Game Matchups Section */}
             <div className="section-head" style={{ marginBottom: "14px" }}>
               <div>
                 <h2 className="section-title">
@@ -1289,7 +1471,7 @@ export default function DashboardClient({
                       : `Game Matchups — ${formatDateShort(selectedDate)}`}
                 </h2>
                 <p className="section-desc">
-                  Click <strong>Details &amp; Splits ▾</strong> on any game card for Last 10 Overall, Last 10 Head-to-Head, and ATS / O/U betting splits.
+                  Click <strong>View Matchup Details ▾</strong> on any card for Head-to-Head Last 10, Team Last 10, BTTS 2+ rates, and ATS / O/U splits.
                 </p>
               </div>
               <div className="filter-pills">
@@ -1320,54 +1502,63 @@ export default function DashboardClient({
           </section>
         )}
 
-        {/* ================= TAB 2: SNAPSHOT (W-L & UNITS RECORDS) ================= */}
+        {/* ================= TAB 2: SNAPSHOT (W-L & UNITS RECORDS + MOVED HEADER STATS) ================= */}
         {activeTab === "snapshot" && (
           <section>
             <div className="section-head">
               <div>
                 <h2 className="section-title">{snapshot.season} Model Performance Snapshot</h2>
                 <p className="section-desc">
-                  Out-of-sample pre-game picks graded against actual closing {snapshot.oddsProvider} lines · Dollars scaled to your{" "}
-                  <strong className="mono">{formatMoney(unitSize)}/u</strong> unit size
+                  Out-of-sample pre-game picks graded against actual closing {snapshot.oddsProvider} lines
+                  {unitSize !== null ? (
+                    <>
+                      {" "}· Scaled to your <strong className="mono">{formatMoney(unitSize)}/u</strong> unit size
+                    </>
+                  ) : (
+                    " · Enter your Unit Size ($) in the top-right header to view dollar P&L"
+                  )}
                 </p>
               </div>
             </div>
 
             <div className="kpi-grid">
               <div className="kpi-card">
-                <div className="kpi-label">Moneyline Record (YTD)</div>
+                <div className="kpi-label">YTD Moneyline Record</div>
                 <div className="kpi-value">
                   {snapshot.moneyline.wins}-{snapshot.moneyline.losses}
                 </div>
                 <div className={`kpi-sub ${snapshot.moneyline.netUnits >= 0 ? "positive" : ""}`}>
-                  {snapshot.moneyline.winPct.toFixed(1)}% Win · {formatUnits(snapshot.moneyline.netUnits)} (
-                  {formatMoney(snapshot.moneyline.netUnits * unitSize, true)}) · {snapshot.moneyline.roiPct >= 0 ? "+" : ""}
+                  {snapshot.moneyline.winPct.toFixed(1)}% Win · {formatUnits(snapshot.moneyline.netUnits)}
+                  {unitSize !== null ? ` (${formatMoney(snapshot.moneyline.netUnits * unitSize, true)})` : ""} ·{" "}
+                  {snapshot.moneyline.roiPct >= 0 ? "+" : ""}
                   {snapshot.moneyline.roiPct.toFixed(1)}% ROI
                 </div>
               </div>
 
               <div className="kpi-card">
-                <div className="kpi-label">Over / Under Record (YTD)</div>
+                <div className="kpi-label">YTD Over / Under Record</div>
                 <div className="kpi-value">
                   {snapshot.overUnder.wins}-{snapshot.overUnder.losses}
                   {snapshot.overUnder.pushes > 0 ? `-${snapshot.overUnder.pushes}` : ""}
                 </div>
                 <div className={`kpi-sub ${snapshot.overUnder.netUnits >= 0 ? "positive" : ""}`}>
-                  {snapshot.overUnder.winPct.toFixed(1)}% Win · {formatUnits(snapshot.overUnder.netUnits)} (
-                  {formatMoney(snapshot.overUnder.netUnits * unitSize, true)}) · {snapshot.overUnder.roiPct >= 0 ? "+" : ""}
+                  {snapshot.overUnder.winPct.toFixed(1)}% Win · {formatUnits(snapshot.overUnder.netUnits)}
+                  {unitSize !== null ? ` (${formatMoney(snapshot.overUnder.netUnits * unitSize, true)})` : ""} ·{" "}
+                  {snapshot.overUnder.roiPct >= 0 ? "+" : ""}
                   {snapshot.overUnder.roiPct.toFixed(1)}% ROI
                 </div>
               </div>
 
               <div className="kpi-card">
-                <div className="kpi-label">Suggested Plays Record (YTD)</div>
+                <div className="kpi-label">YTD Suggested Plays</div>
                 <div className="kpi-value">
                   {snapshot.suggestedPlays.wins}-{snapshot.suggestedPlays.losses}
                   {snapshot.suggestedPlays.pushes > 0 ? `-${snapshot.suggestedPlays.pushes}` : ""}
                 </div>
                 <div className={`kpi-sub ${snapshot.suggestedPlays.netUnits >= 0 ? "positive" : ""}`}>
-                  {snapshot.suggestedPlays.winPct.toFixed(1)}% Win · {formatUnits(snapshot.suggestedPlays.netUnits)} (
-                  {formatMoney(snapshot.suggestedPlays.netUnits * unitSize, true)}) · {snapshot.suggestedPlays.roiPct >= 0 ? "+" : ""}
+                  {snapshot.suggestedPlays.winPct.toFixed(1)}% Win · {formatUnits(snapshot.suggestedPlays.netUnits)}
+                  {unitSize !== null ? ` (${formatMoney(snapshot.suggestedPlays.netUnits * unitSize, true)})` : ""} ·{" "}
+                  {snapshot.suggestedPlays.roiPct >= 0 ? "+" : ""}
                   {snapshot.suggestedPlays.roiPct.toFixed(1)}% ROI
                 </div>
               </div>
@@ -1386,13 +1577,44 @@ export default function DashboardClient({
               </div>
             </div>
 
+            {/* Secondary Model Health Strip (Moved from Header Top-Right + BTTS 2+ 65%+) */}
+            <div className="kpi-grid" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
+              <div className="kpi-card">
+                <div className="kpi-label">5-Yr Walk-Forward Log-Loss</div>
+                <div className="kpi-value">{ensModel.logLoss5yr.toFixed(5)}</div>
+                <div className="kpi-sub">
+                  {ensModel.accuracy5yr.toFixed(2)}% Acc · {ensModel.auc5yr.toFixed(4)} ROC-AUC
+                </div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">BTTS 2+ Goals (65%+ Plays YTD)</div>
+                <div className="kpi-value">
+                  {snapshot.btts2HighConf
+                    ? `${snapshot.btts2HighConf.wins}-${snapshot.btts2HighConf.losses}`
+                    : "—"}
+                </div>
+                <div className="kpi-sub positive">
+                  {snapshot.btts2HighConf
+                    ? `${snapshot.btts2HighConf.winPct.toFixed(1)}% Hit Rate across ${snapshot.btts2HighConf.games} games`
+                    : "Tracking active"}
+                </div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Historical Starter Coverage</div>
+                <div className="kpi-value">100.0%</div>
+                <div className="kpi-sub">
+                  {predictions.historicalTeamGamesMatched.toLocaleString()} team-games matched ({predictions.totalHistoricalGames.toLocaleString()} NHL games)
+                </div>
+              </div>
+            </div>
+
             <div className="two-col">
               <div className="panel">
                 <div className="panel-header">
                   <div>
                     <h3 className="panel-title">Cumulative Net Units Curve ({snapshot.season} YTD)</h3>
                     <p className="panel-sub">
-                      Daily cumulative profit across Suggested Plays (weighted by confidence sizing), All Moneyline (1u), and All O/U (1u)
+                      Daily cumulative profit across Suggested Plays (weighted sizing), All Moneyline (1u), and All O/U (1u)
                     </p>
                   </div>
                 </div>
@@ -1404,7 +1626,7 @@ export default function DashboardClient({
                   <div>
                     <h3 className="panel-title">Market Breakdown ({snapshot.season} YTD)</h3>
                     <p className="panel-sub">
-                      Default Suggested Play Rules: Conf ≥ {snapshot.defaultRules.minConfidence}, Edge ≥ +{snapshot.defaultRules.minEdge}%, Odds{" "}
+                      Default Suggested Rules: Conf ≥ {snapshot.defaultRules.minConfidence}, Edge ≥ +{snapshot.defaultRules.minEdge}%, Odds{" "}
                       {formatAmerican(snapshot.defaultRules.minOdds)} to {formatAmerican(snapshot.defaultRules.maxOdds)}
                     </p>
                   </div>
@@ -1417,7 +1639,7 @@ export default function DashboardClient({
                         <th className="num">Record</th>
                         <th className="num">Win%</th>
                         <th className="num">Net Units</th>
-                        <th className="num">P&amp;L (@ ${unitSize}/u)</th>
+                        {unitSize !== null && <th className="num">P&amp;L (@ ${unitSize}/u)</th>}
                         <th className="num">ROI</th>
                       </tr>
                     </thead>
@@ -1444,15 +1666,17 @@ export default function DashboardClient({
                           >
                             {formatUnits(m.netUnits)}
                           </td>
-                          <td
-                            className="num"
-                            style={{
-                              color: m.netUnits >= 0 ? "#0d8a55" : "#c81e3a",
-                              fontWeight: 600,
-                            }}
-                          >
-                            {formatMoney(m.netUnits * unitSize, true)}
-                          </td>
+                          {unitSize !== null && (
+                            <td
+                              className="num"
+                              style={{
+                                color: m.netUnits >= 0 ? "#0d8a55" : "#c81e3a",
+                                fontWeight: 600,
+                              }}
+                            >
+                              {formatMoney(m.netUnits * unitSize, true)}
+                            </td>
+                          )}
                           <td className="num">
                             {m.roiPct >= 0 ? "+" : ""}
                             {m.roiPct.toFixed(1)}%
@@ -1465,7 +1689,6 @@ export default function DashboardClient({
               </div>
             </div>
 
-            {/* Recent Graded Suggested Plays Ledger */}
             <div className="panel">
               <div className="panel-header">
                 <div>
@@ -1515,7 +1738,8 @@ export default function DashboardClient({
                           {r.confidenceScore} ({r.grade})
                         </td>
                         <td className="num">
-                          {r.units.toFixed(1)}u ({formatMoney(r.units * unitSize)})
+                          {r.units.toFixed(1)}u
+                          {unitSize !== null ? ` (${formatMoney(r.units * unitSize)})` : ""}
                         </td>
                         <td>
                           <span
@@ -1537,7 +1761,8 @@ export default function DashboardClient({
                             fontWeight: 700,
                           }}
                         >
-                          {formatUnits(r.netUnits)} ({formatMoney(r.netUnits * unitSize, true)})
+                          {formatUnits(r.netUnits)}
+                          {unitSize !== null ? ` (${formatMoney(r.netUnits * unitSize, true)})` : ""}
                         </td>
                       </tr>
                     ))}
@@ -1713,7 +1938,7 @@ export default function DashboardClient({
           <section>
             <div className="section-head">
               <div>
-                <h2 className="section-title">Stat Predictive Power &amp; 2-Season Starting Goalie Impact</h2>
+                <h2 className="section-title">Stat Predictive Power &amp; Starting Goalie Impact</h2>
                 <p className="section-desc">
                   Walk-forward evaluation of all {featureAnalysis.totalFeatures} engineered features across 9 hockey analytics categories ({featureAnalysis.selectedCount} selected by greedy walk-forward Log-Loss optimization).
                 </p>
@@ -1724,10 +1949,10 @@ export default function DashboardClient({
               <div className="spotlight-banner">
                 <div>
                   <h3 className="spotlight-title">
-                    2-Season Individual Starting Goalies (Current YTD + Last Season Only)
+                    Individual Starting Goalie Analytics
                   </h3>
                   <p className="spotlight-copy">
-                    Every historical game matches the exact starting goalie from official NHL per-game logs, attributing pre-game xGoalsAgainst strictly prior to puck drop and blending only with last season&apos;s MoneyPuck summary via Empirical Bayes shrinkage. Zero 3–5 year stale goalie history and zero leakage.
+                    Every historical game matches the exact starting goalie from official NHL per-game logs, attributing pre-game xGoalsAgainst strictly prior to puck drop and applying Empirical Bayes shrinkage for rookies and small samples.
                   </p>
                 </div>
                 <div className="spotlight-metrics">
@@ -1770,7 +1995,12 @@ export default function DashboardClient({
                     </p>
                   </div>
                 </div>
-                <CategoryAblationChart rows={featureAnalysis.categoryAblation} />
+                <CategoryAblationChart
+                  rows={featureAnalysis.categoryAblation.map((r) => ({
+                    ...r,
+                    category: cleanCategoryLabel(r.category),
+                  }))}
+                />
               </div>
 
               <div className="panel">
@@ -1789,7 +2019,7 @@ export default function DashboardClient({
                       key={pt.feature}
                       className={`cat-badge ${pt.category.includes("Goalie") ? "goalie" : ""}`}
                     >
-                      #{pt.step} {pt.label}
+                      #{pt.step} {cleanFeatureLabel(pt.label)}
                     </span>
                   ))}
                 </div>
@@ -1838,7 +2068,7 @@ export default function DashboardClient({
                     className={`pill-btn ${featureCat === cat ? "active" : ""}`}
                     onClick={() => setFeatureCat(cat)}
                   >
-                    {cat}
+                    {cleanCategoryLabel(cat)}
                   </button>
                 ))}
               </div>
@@ -1862,12 +2092,12 @@ export default function DashboardClient({
                       return (
                         <tr key={f.feature} className={isGoalie ? "highlight-row" : ""}>
                           <td>
-                            <div style={{ fontWeight: 600 }}>{f.label}</div>
+                            <div style={{ fontWeight: 600 }}>{cleanFeatureLabel(f.label)}</div>
                             <div style={{ fontSize: "11.5px", color: "#64748b" }}>{f.description}</div>
                           </td>
                           <td>
                             <span className={`cat-badge ${isGoalie ? "goalie" : ""}`}>
-                              {f.category}
+                              {cleanCategoryLabel(f.category)}
                             </span>
                           </td>
                           <td
@@ -1918,7 +2148,7 @@ export default function DashboardClient({
               <div>
                 <h2 className="section-title">32-Team Power Rankings &amp; Recent Game Log</h2>
                 <p className="section-desc">
-                  Composite NHLML ratings with Home/Road records, ATS &amp; O/U betting splits, 5v5 xG%, and #1 Starting Goalie 2-Season GSAx/60.
+                  Composite NHLML ratings with Home/Road records, ATS &amp; O/U betting splits, 5v5 xG%, and #1 Starting Goalie GSAx/60.
                 </p>
               </div>
             </div>
@@ -1962,7 +2192,7 @@ export default function DashboardClient({
                       <th className="num sortable" onClick={() => handleSort("xgPct5v5")}>
                         5v5 xG% {rankSort === "xgPct5v5" ? (rankAsc ? "▲" : "▼") : ""}
                       </th>
-                      <th>#1 Starting Goalie (2-Yr)</th>
+                      <th>#1 Starting Goalie</th>
                       <th className="num sortable" onClick={() => handleSort("goalieGsax")}>
                         GSAx/60 {rankSort === "goalieGsax" ? (rankAsc ? "▲" : "▼") : ""}
                       </th>
@@ -2019,8 +2249,11 @@ export default function DashboardClient({
                               <div style={{ fontWeight: 600, fontSize: "12.5px" }}>
                                 {t.primaryGoalie.name}
                               </div>
-                              <div className="mono" style={{ fontSize: "11px", color: "#64748b" }}>
-                                {formatSvPct(t.primaryGoalie.savePct2Yr)} SV% · {t.primaryGoalie.starts} GS
+                              <div className="mono" style={{ fontSize: "11px" }}>
+                                <span className={svPctClass(t.primaryGoalie.savePct2Yr)}>
+                                  {formatSvPct(t.primaryGoalie.savePct2Yr)} SV%
+                                </span>
+                                <span style={{ color: "#64748b" }}> · {t.primaryGoalie.starts} GS</span>
                               </div>
                             </div>
                           </div>

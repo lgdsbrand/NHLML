@@ -72,6 +72,21 @@ export interface TotalsPrediction {
   recommendedUnits: number;
 }
 
+export interface Btts2Stats {
+  prob: number;
+  isHighlight: boolean;
+  awayScored2L10: number;
+  awayAllowed2L10: number;
+  awayBtts2L10: number;
+  awayL10Games: number;
+  homeScored2L10: number;
+  homeAllowed2L10: number;
+  homeBtts2L10: number;
+  homeL10Games: number;
+  h2hBtts2Hits: number;
+  h2hGames: number;
+}
+
 export interface GameOutcome {
   awayGoals: number;
   homeGoals: number;
@@ -81,6 +96,7 @@ export interface GameOutcome {
   mlUnits: number;
   ouResult: "HIT" | "MISS" | "PUSH";
   ouUnits: number;
+  btts2Actual?: boolean;
 }
 
 export interface TeamBettingSplits {
@@ -95,21 +111,40 @@ export interface TeamBettingSplits {
   avgTotalGoals: number;
   avgGF: number;
   avgGA: number;
+  scored2L10?: number;
+  allowed2L10?: number;
+  btts2L10?: number;
+  l10Games?: number;
+  scored2L10Pct?: number;
+  btts2L10Pct?: number;
 }
 
 export interface TeamLast10Game {
   gameId: number;
   date: string;
+  homeTeam: string;
+  awayTeam: string;
+  homeGoals: number;
+  awayGoals: number;
+  winner: string;
+  winnerLogo: string;
   opponent: string;
   isHome: boolean;
   teamGoals: number;
   oppGoals: number;
   totalGoals: number;
+  btts2Hit: boolean;
   won: boolean;
   spread: number;
   atsResult: "W" | "L";
   ouLine: number;
   ouResult: "O" | "U" | "P";
+  ouDisplay: string;
+  mlDisplay: string;
+  hsog: number;
+  asog: number;
+  hpp: string;
+  app: string;
   goalieName: string;
   goalieBackup: boolean;
 }
@@ -122,7 +157,16 @@ export interface HeadToHeadGame {
   awayGoals: number;
   homeGoals: number;
   totalGoals: number;
+  btts2Hit: boolean;
   winner: string;
+  winnerLogo: string;
+  mlDisplay: string;
+  ouDisplay: string;
+  ouLine: number;
+  hsog: number;
+  asog: number;
+  hpp: string;
+  app: string;
   awayGoalie: string;
   homeGoalie: string;
 }
@@ -135,6 +179,7 @@ export interface HeadToHeadSummary {
   overs6: number;
   unders6: number;
   pushes6: number;
+  btts2Hits: number;
 }
 
 export interface MatchupDetails {
@@ -183,6 +228,7 @@ export interface PredictedGame {
   };
   vegas: VegasOdds | null;
   totals: TotalsPrediction;
+  btts2: Btts2Stats;
   outcome: GameOutcome | null;
   homeGoalie: GoalieSnapshot;
   awayGoalie: GoalieSnapshot;
@@ -252,6 +298,12 @@ export interface SnapshotPayload {
   moneyline: SnapshotMarketStat;
   overUnder: SnapshotMarketStat;
   suggestedPlays: SnapshotMarketStat & { totalUnitsRisked: number };
+  btts2HighConf?: {
+    wins: number;
+    losses: number;
+    winPct: number;
+    games: number;
+  };
   yesterdayRecap: {
     date: string;
     games: number;

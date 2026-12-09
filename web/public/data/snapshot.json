@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T19:05:13Z",
+  "generatedAt": "2026-12-09T19:32:53Z",
   "season": "2026-27",
   "oddsProvider": "DraftKings (via ESPN)",
   "defaultRules": {
@@ -35,6 +35,12 @@
     "netUnits": 1.59,
     "roiPct": 0.4,
     "totalUnitsRisked": 436.0
+  },
+  "btts2HighConf": {
+    "wins": 73,
+    "losses": 33,
+    "winPct": 68.9,
+    "games": 106
   },
   "yesterdayRecap": {
     "date": "2026-12-08",
