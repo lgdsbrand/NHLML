@@ -1183,7 +1183,7 @@ export default function DashboardClient({
           mlOdds <= rules.maxOdds
         ) {
           plays.push({
-            id: `ml-${g.gameId}`,
+            id: `${homeFav ? "ml-home" : "ml-away"}-${g.gameId}`,
             gameId: g.gameId,
             date: g.date,
             matchup: `${g.awayTeam} @ ${g.homeTeam}`,
@@ -1221,7 +1221,7 @@ export default function DashboardClient({
           ouOdds <= rules.maxOdds
         ) {
           plays.push({
-            id: `ou-${g.gameId}`,
+            id: `${pickOver ? "ou-over" : "ou-under"}-${g.gameId}`,
             gameId: g.gameId,
             date: g.date,
             matchup: `${g.awayTeam} @ ${g.homeTeam}`,
@@ -1573,7 +1573,7 @@ export default function DashboardClient({
                   {suggestedPlaysForDate.map((p) => {
                     const stake = unitSize !== null ? p.units * unitSize : null;
                     const toWin = stake !== null ? calcToWin(stake, p.odds) : null;
-                    const playTrackId = `sug-${p.id}`;
+                    const playTrackId = p.id;
                     const isAdded = trackedIds.has(playTrackId);
                     return (
                       <div key={p.id} className="suggested-card">
