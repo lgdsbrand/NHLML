@@ -130,8 +130,8 @@ function formatSvPct(v: number): string {
 }
 
 function svPctClass(v: number): string {
-  if (v >= 0.908) return "sv-good";
-  if (v < 0.896) return "sv-bad";
+  if (v >= 0.901) return "sv-good";
+  if (v < 0.895) return "sv-bad";
   return "sv-neutral";
 }
 
