@@ -10,6 +10,8 @@ import {
   SeasonLogLossChart,
   SelectionCurveChart,
 } from "./Charts";
+import { DailySnapshotModal, MyPlaysModal } from "./PlayTrackerAndSnapshot";
+import type { TrackedPlay } from "@/lib/canvasCards";
 import type {
   BacktestPayload,
   FeatureAnalysisPayload,
@@ -291,9 +293,13 @@ function Screenshot2BoxTable({
 function GameCard({
   game,
   unitSize,
+  trackedIds,
+  onTogglePlay,
 }: {
   game: PredictedGame;
   unitSize: number | null;
+  trackedIds: Set<string>;
+  onTogglePlay: (play: Omit<TrackedPlay, "addedAt" | "status">) => void;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailsTab, setDetailsTab] = useState<DetailsSubTab>("h2h");
@@ -509,6 +515,116 @@ function GameCard({
             </span>
           </div>
         </div>
+
+        {/* Interactive + Quick-Add Play Buttons (ML, Spread, O/U) */}
+        {(() => {
+          const homeSpreadVal = game.vegas?.homeSpread ?? -1.5;
+          const awaySpreadVal = game.vegas?.awaySpread ?? -homeSpreadVal;
+          const fmtSp = (v: number) => (v > 0 ? `+${v}` : `${v}`);
+          const matchupStr = `${game.awayTeam} @ ${game.homeTeam}`;
+
+          const mkBtn = (
+            id: string,
+            market: TrackedPlay["market"],
+            sideLabel: string,
+            odds: number | null,
+            modelProb: number | null,
+            defaultUnits: number
+          ) => {
+            const added = trackedIds.has(id);
+            return (
+              <button
+                key={id}
+                id={`add-play-${id}`}
+                type="button"
+                className={`quick-bet-btn ${added ? "added" : ""}`}
+                onClick={() =>
+                  onTogglePlay({
+                    id,
+                    gameId: game.gameId,
+                    date: game.date,
+                    matchup: matchupStr,
+                    market,
+                    sideLabel,
+                    odds,
+                    modelProb,
+                    units: defaultUnits,
+                  })
+                }
+                title={added ? "Remove from My Plays" : `Add ${sideLabel} to My Plays`}
+              >
+                <span>
+                  {sideLabel} <span style={{ color: "#64748b" }}>{formatAmerican(odds)}</span>
+                </span>
+                <span className="plus-icon">{added ? "✓" : "+"}</span>
+              </button>
+            );
+          };
+
+          return (
+            <div className="quick-bet-grid">
+              <div className="quick-bet-col">
+                <span className="odds-col-lbl">Add Moneyline</span>
+                {mkBtn(
+                  `ml-away-${game.gameId}`,
+                  "Moneyline",
+                  `${game.awayTeam} ML`,
+                  game.vegas?.awayML ?? null,
+                  game.awayWinProb,
+                  !homeFav ? game.recommendedUnits : 1.0
+                )}
+                {mkBtn(
+                  `ml-home-${game.gameId}`,
+                  "Moneyline",
+                  `${game.homeTeam} ML`,
+                  game.vegas?.homeML ?? null,
+                  game.homeWinProb,
+                  homeFav ? game.recommendedUnits : 1.0
+                )}
+              </div>
+
+              <div className="quick-bet-col">
+                <span className="odds-col-lbl">Add Spread</span>
+                {mkBtn(
+                  `sp-away-${game.gameId}`,
+                  "Spread",
+                  `${game.awayTeam} ${fmtSp(awaySpreadVal)}`,
+                  game.vegas?.awaySpreadOdds ?? null,
+                  null,
+                  1.0
+                )}
+                {mkBtn(
+                  `sp-home-${game.gameId}`,
+                  "Spread",
+                  `${game.homeTeam} ${fmtSp(homeSpreadVal)}`,
+                  game.vegas?.homeSpreadOdds ?? null,
+                  null,
+                  1.0
+                )}
+              </div>
+
+              <div className="quick-bet-col">
+                <span className="odds-col-lbl">Add Over / Under</span>
+                {mkBtn(
+                  `ou-over-${game.gameId}`,
+                  "Over/Under",
+                  `OVER ${game.totals.line}`,
+                  game.vegas?.overOdds ?? -110,
+                  game.totals.overProb,
+                  game.totals.pick === "OVER" ? game.totals.recommendedUnits : 1.0
+                )}
+                {mkBtn(
+                  `ou-under-${game.gameId}`,
+                  "Over/Under",
+                  `UNDER ${game.totals.line}`,
+                  game.vegas?.underOdds ?? -110,
+                  game.totals.underProb,
+                  game.totals.pick === "UNDER" ? game.totals.recommendedUnits : 1.0
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Starting Goalies Strip (No "2-Yr" wording, Color-Coded Save%) */}
         <div className="goalie-strip">
@@ -901,6 +1017,85 @@ export default function DashboardClient({
     }
   };
 
+  // Persistent My Plays Tracker (SSR-safe via useSyncExternalStore)
+  const playsRawStr = useSyncExternalStore(
+    (onStoreChange) => {
+      window.addEventListener("storage", onStoreChange);
+      window.addEventListener("nhlml-plays-change", onStoreChange);
+      return () => {
+        window.removeEventListener("storage", onStoreChange);
+        window.removeEventListener("nhlml-plays-change", onStoreChange);
+      };
+    },
+    () => {
+      try {
+        return window.localStorage.getItem("nhlml_tracked_plays") ?? "[]";
+      } catch {
+        return "[]";
+      }
+    },
+    () => "[]"
+  );
+
+  const trackedPlays: TrackedPlay[] = useMemo(() => {
+    try {
+      const parsed = JSON.parse(playsRawStr);
+      return Array.isArray(parsed) ? (parsed as TrackedPlay[]) : [];
+    } catch {
+      return [];
+    }
+  }, [playsRawStr]);
+
+  const trackedIds = useMemo(() => new Set(trackedPlays.map((p) => p.id)), [trackedPlays]);
+
+  const saveTrackedPlays = (next: TrackedPlay[]) => {
+    try {
+      window.localStorage.setItem("nhlml_tracked_plays", JSON.stringify(next));
+      window.dispatchEvent(new Event("nhlml-plays-change"));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleTogglePlay = (play: Omit<TrackedPlay, "addedAt" | "status">) => {
+    if (trackedIds.has(play.id)) {
+      saveTrackedPlays(trackedPlays.filter((p) => p.id !== play.id));
+    } else {
+      const next: TrackedPlay = {
+        ...play,
+        status: "PENDING",
+        addedAt: new Date().toISOString(),
+      };
+      saveTrackedPlays([next, ...trackedPlays]);
+    }
+  };
+
+  const handleUpdatePlayUnits = (id: string, units: number) => {
+    saveTrackedPlays(trackedPlays.map((p) => (p.id === id ? { ...p, units } : p)));
+  };
+
+  const handleCyclePlayStatus = (id: string) => {
+    const order: TrackedPlay["status"][] = ["PENDING", "WIN", "LOSS", "PUSH"];
+    saveTrackedPlays(
+      trackedPlays.map((p) => {
+        if (p.id !== id) return p;
+        const idx = order.indexOf(p.status);
+        return { ...p, status: order[(idx + 1) % order.length] };
+      })
+    );
+  };
+
+  const handleRemovePlay = (id: string) => {
+    saveTrackedPlays(trackedPlays.filter((p) => p.id !== id));
+  };
+
+  const handleClearPlays = () => {
+    saveTrackedPlays([]);
+  };
+
+  const [snapshotModalOpen, setSnapshotModalOpen] = useState(false);
+  const [playsModalOpen, setPlaysModalOpen] = useState(false);
+
   // Interactive Suggested Play Filter Rules
   const [rules, setRules] = useState<SuggestedPlayRules>(
     predictions.defaultRules ?? {
@@ -1229,7 +1424,23 @@ export default function DashboardClient({
                 </button>
               </div>
 
-              <div className="filter-pills">
+              <div className="slate-action-btns">
+                <button
+                  id="btn-open-daily-snapshot"
+                  type="button"
+                  className="snapshot-launch-btn"
+                  onClick={() => setSnapshotModalOpen(true)}
+                >
+                  📷 Daily Snapshot
+                </button>
+                <button
+                  id="btn-open-my-plays"
+                  type="button"
+                  className="my-plays-launch-btn"
+                  onClick={() => setPlaysModalOpen(true)}
+                >
+                  My Plays <span className="plays-count-badge">{trackedPlays.length}</span>
+                </button>
                 <input
                   id="search-games"
                   type="search"
@@ -1362,6 +1573,8 @@ export default function DashboardClient({
                   {suggestedPlaysForDate.map((p) => {
                     const stake = unitSize !== null ? p.units * unitSize : null;
                     const toWin = stake !== null ? calcToWin(stake, p.odds) : null;
+                    const playTrackId = `sug-${p.id}`;
+                    const isAdded = trackedIds.has(playTrackId);
                     return (
                       <div key={p.id} className="suggested-card">
                         <div className="suggested-top">
@@ -1383,6 +1596,26 @@ export default function DashboardClient({
                             <span className={gradeClass(p.grade)}>
                               {p.confidenceScore} · {p.grade}
                             </span>
+                            <button
+                              type="button"
+                              className={`mini-add-btn ${isAdded ? "added" : ""}`}
+                              title={isAdded ? "Remove from My Plays" : "Add to My Plays"}
+                              onClick={() =>
+                                handleTogglePlay({
+                                  id: playTrackId,
+                                  gameId: p.gameId,
+                                  date: p.date,
+                                  matchup: p.matchup,
+                                  market: p.market,
+                                  sideLabel: p.playLabel.replace(/\s*\([^)]*\)$/, ""),
+                                  odds: p.odds,
+                                  modelProb: p.modelProb,
+                                  units: p.units,
+                                })
+                              }
+                            >
+                              {isAdded ? "✓" : "+"}
+                            </button>
                           </div>
                         </div>
                         <div>
@@ -1428,34 +1661,58 @@ export default function DashboardClient({
                   </div>
                 </div>
                 <div className="btts-grid">
-                  {btts2Highlights.map((g) => (
-                    <div key={`btts-${g.gameId}`} className="btts-card">
-                      <div className="suggested-top">
-                        <span style={{ fontWeight: 700, fontSize: "14px", color: "#0b192c" }}>
-                          {g.awayTeam} @ {g.homeTeam}
-                        </span>
-                        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                          {g.isCompleted && g.outcome && (
-                            <span className={g.outcome.btts2Actual ? "hit-badge" : "miss-badge"}>
-                              {g.outcome.btts2Actual ? "HIT" : "MISS"}
-                            </span>
-                          )}
-                          <span className="btts-prob-pill">{g.btts2.prob.toFixed(1)}%</span>
+                  {btts2Highlights.map((g) => {
+                    const bId = `btts-${g.gameId}`;
+                    const bAdded = trackedIds.has(bId);
+                    return (
+                      <div key={bId} className="btts-card">
+                        <div className="suggested-top">
+                          <span style={{ fontWeight: 700, fontSize: "14px", color: "#0b192c" }}>
+                            {g.awayTeam} @ {g.homeTeam}
+                          </span>
+                          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                            {g.isCompleted && g.outcome && (
+                              <span className={g.outcome.btts2Actual ? "hit-badge" : "miss-badge"}>
+                                {g.outcome.btts2Actual ? "HIT" : "MISS"}
+                              </span>
+                            )}
+                            <span className="btts-prob-pill">{g.btts2.prob.toFixed(1)}%</span>
+                            <button
+                              type="button"
+                              className={`mini-add-btn ${bAdded ? "added" : ""}`}
+                              title={bAdded ? "Remove from My Plays" : "Add BTTS 2+ to My Plays"}
+                              onClick={() =>
+                                handleTogglePlay({
+                                  id: bId,
+                                  gameId: g.gameId,
+                                  date: g.date,
+                                  matchup: `${g.awayTeam} @ ${g.homeTeam}`,
+                                  market: "BTTS 2+",
+                                  sideLabel: `${g.awayTeam}/${g.homeTeam} Both 2+ Goals`,
+                                  odds: -155,
+                                  modelProb: g.btts2.prob,
+                                  units: 1.0,
+                                })
+                              }
+                            >
+                              {bAdded ? "✓" : "+"}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="mono" style={{ fontSize: "11.5px", color: "#334155" }}>
+                          {g.awayTeam} L10: Scored 2+ <strong>{g.btts2.awayScored2L10}/{g.btts2.awayL10Games}</strong> · BTTS{" "}
+                          <strong>{g.btts2.awayBtts2L10}/{g.btts2.awayL10Games}</strong>
+                        </div>
+                        <div className="mono" style={{ fontSize: "11.5px", color: "#334155" }}>
+                          {g.homeTeam} L10: Scored 2+ <strong>{g.btts2.homeScored2L10}/{g.btts2.homeL10Games}</strong> · BTTS{" "}
+                          <strong>{g.btts2.homeBtts2L10}/{g.btts2.homeL10Games}</strong>
+                        </div>
+                        <div className="mono" style={{ fontSize: "11px", color: "#0d8a55", fontWeight: 600 }}>
+                          H2H BTTS 2+: {g.btts2.h2hBtts2Hits}/{g.btts2.h2hGames} · Proj Total {g.totals.projectedTotal.toFixed(2)}
                         </div>
                       </div>
-                      <div className="mono" style={{ fontSize: "11.5px", color: "#334155" }}>
-                        {g.awayTeam} L10: Scored 2+ <strong>{g.btts2.awayScored2L10}/{g.btts2.awayL10Games}</strong> · BTTS{" "}
-                        <strong>{g.btts2.awayBtts2L10}/{g.btts2.awayL10Games}</strong>
-                      </div>
-                      <div className="mono" style={{ fontSize: "11.5px", color: "#334155" }}>
-                        {g.homeTeam} L10: Scored 2+ <strong>{g.btts2.homeScored2L10}/{g.btts2.homeL10Games}</strong> · BTTS{" "}
-                        <strong>{g.btts2.homeBtts2L10}/{g.btts2.homeL10Games}</strong>
-                      </div>
-                      <div className="mono" style={{ fontSize: "11px", color: "#0d8a55", fontWeight: 600 }}>
-                        H2H BTTS 2+: {g.btts2.h2hBtts2Hits}/{g.btts2.h2hGames} · Proj Total {g.totals.projectedTotal.toFixed(2)}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1471,7 +1728,7 @@ export default function DashboardClient({
                       : `Game Matchups — ${formatDateShort(selectedDate)}`}
                 </h2>
                 <p className="section-desc">
-                  Click <strong>View Matchup Details ▾</strong> on any card for Head-to-Head Last 10, Team Last 10, BTTS 2+ rates, and ATS / O/U splits.
+                  Click any <strong>+</strong> button to add ML, Spread, or O/U sides to <strong>My Plays</strong>, or open <strong>View Matchup Details ▾</strong>.
                 </p>
               </div>
               <div className="filter-pills">
@@ -1495,7 +1752,13 @@ export default function DashboardClient({
             ) : (
               <div className="games-grid">
                 {filteredGames.map((g) => (
-                  <GameCard key={g.gameId} game={g} unitSize={unitSize} />
+                  <GameCard
+                    key={g.gameId}
+                    game={g}
+                    unitSize={unitSize}
+                    trackedIds={trackedIds}
+                    onTogglePlay={handleTogglePlay}
+                  />
                 ))}
               </div>
             )}
@@ -2340,6 +2603,29 @@ export default function DashboardClient({
           </section>
         )}
       </main>
+
+      <DailySnapshotModal
+        open={snapshotModalOpen}
+        onClose={() => setSnapshotModalOpen(false)}
+        games={dateFilteredGames}
+        dateLabel={
+          selectedDate === "ALL"
+            ? "4-Day NHL Slate"
+            : formatDateShort(selectedDate)
+        }
+        fileDate={selectedDate === "ALL" ? predictions.slateDate : selectedDate}
+      />
+
+      <MyPlaysModal
+        open={playsModalOpen}
+        onClose={() => setPlaysModalOpen(false)}
+        plays={trackedPlays}
+        unitSize={unitSize}
+        onUpdateUnits={handleUpdatePlayUnits}
+        onCycleStatus={handleCyclePlayStatus}
+        onRemove={handleRemovePlay}
+        onClearAll={handleClearPlays}
+      />
     </div>
   );
 }
