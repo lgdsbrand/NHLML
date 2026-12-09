@@ -21,13 +21,14 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, roc_auc_score
+from scipy.stats import nbinom
+from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, mean_absolute_error, roc_auc_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from fetch_data import CURRENT_SEASON_START
-from features import FEATURE_CATALOG, FEATURE_COLS, FEATURE_META
+from features import FEATURE_CATALOG, FEATURE_COLS, FEATURE_META, TOTAL_FEATURE_COLS
 
 warnings.filterwarnings("ignore", category=UserWarning)
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -64,6 +65,68 @@ def _make_lgbm() -> lgb.LGBMClassifier:
         random_state=42,
         verbose=-1,
     )
+
+
+def _make_totals_ridge() -> Pipeline:
+    return Pipeline(
+        [
+            ("scaler", StandardScaler()),
+            ("reg", Ridge(alpha=120.0)),
+        ]
+    )
+
+
+def _make_totals_lgbm() -> lgb.LGBMRegressor:
+    return lgb.LGBMRegressor(
+        n_estimators=140,
+        learning_rate=0.025,
+        num_leaves=10,
+        max_depth=3,
+        min_child_samples=80,
+        subsample=0.8,
+        subsample_freq=1,
+        colsample_bytree=0.8,
+        reg_alpha=3.0,
+        reg_lambda=10.0,
+        random_state=42,
+        verbose=-1,
+    )
+
+
+def totals_line_probs(
+    proj_total: float,
+    line: float,
+    residuals_5yr: np.ndarray | list[float] | None = None,
+) -> dict[str, float]:
+    """
+    Convert continuous projected NHL total goals into calibrated P(Over), P(Under),
+    and P(Push) using the exact empirical residual distribution (actual_total - proj_total)
+    from the 2021-2025 walk-forward seasons (captures true NHL OT/SO & empty-net skew).
+    """
+    mu = float(np.clip(proj_total, 4.5, 8.0))
+    if residuals_5yr is not None and len(residuals_5yr) >= 100:
+        res = np.asarray(residuals_5yr, dtype=float)
+        # Simulated empirical outcomes centered at mu
+        sim = np.round(mu + res)
+        p_over = float(np.mean(sim > line))
+        p_under = float(np.mean(sim < line))
+        p_push = float(np.mean(np.isclose(sim, line)))
+    else:
+        # Clean fallback if residuals unavailable
+        sigma = 2.32
+        z = (mu - line) / sigma
+        p_over = float(1.0 / (1.0 + np.exp(-1.702 * z)))
+        p_under = 1.0 - p_over
+        p_push = 0.0
+
+    non_push = max(p_over + p_under, 1e-6)
+    return {
+        "overProb": p_over / non_push,
+        "underProb": p_under / non_push,
+        "rawOverProb": p_over,
+        "rawUnderProb": p_under,
+        "pushProb": p_push,
+    }
 
 
 def _eval_probs(y_true: np.ndarray, probs: np.ndarray) -> dict[str, float]:
@@ -497,6 +560,79 @@ def run_feature_selection_and_analysis(df: pd.DataFrame) -> dict[str, Any]:
         for col, w in sorted(zip(selected_features, coefs), key=lambda x: abs(x[1]), reverse=True)
     ]
 
+    # 6. Strict Walk-Forward Over/Under Total Goals Model (Ridge + LightGBM blend)
+    print("  Evaluating walk-forward Over/Under Total Goals model...")
+    tot_preds: dict[int, np.ndarray] = {}
+    for s in ALL_EVAL_SEASONS:
+        tr = df[df["season"] < s]
+        te = df[df["season"] == s]
+        if len(te) == 0:
+            continue
+        r_mod = _make_totals_ridge()
+        r_mod.fit(tr[TOTAL_FEATURE_COLS].to_numpy(), tr["total_goals"].to_numpy())
+        g_mod = _make_totals_lgbm()
+        g_mod.fit(tr[TOTAL_FEATURE_COLS].to_numpy(), tr["total_goals"].to_numpy())
+        p_tot = 0.70 * r_mod.predict(te[TOTAL_FEATURE_COLS].to_numpy()) + 0.30 * g_mod.predict(
+            te[TOTAL_FEATURE_COLS].to_numpy()
+        )
+        tot_preds[s] = np.clip(p_tot, 4.5, 8.0)
+
+    # Calibrate total-goals dispersion variance strictly on 2021-2025 OOF
+    y_tot_5 = np.concatenate([df[df["season"] == s]["total_goals"].to_numpy() for s in EVAL_SEASONS_5YR])
+    p_tot_5 = np.concatenate([tot_preds[s] for s in EVAL_SEASONS_5YR])
+    totals_var = float(np.var(y_tot_5 - p_tot_5))
+    totals_mae_5yr = float(mean_absolute_error(y_tot_5, p_tot_5))
+    totals_mae_26 = (
+        float(mean_absolute_error(df[df["season"] == CURRENT_SEASON_START]["total_goals"].to_numpy(), tot_preds[CURRENT_SEASON_START]))
+        if CURRENT_SEASON_START in tot_preds
+        else 0.0
+    )
+    print(f"  Totals Model: 5yr MAE={totals_mae_5yr:.3f} (var={totals_var:.2f}) | 2026-27 YTD MAE={totals_mae_26:.3f}")
+
+    # Build complete 2026-27 out-of-sample game DataFrame for Snapshot & Yesterday's Outcomes
+    oof_2026_rows: list[dict[str, Any]] = []
+    cur_all = df[df["season"] == CURRENT_SEASON_START].copy()
+    if CURRENT_SEASON_START in ens_preds and len(cur_all) > 0:
+        cur_all["ens_prob_home"] = ens_preds[CURRENT_SEASON_START]
+        cur_all["lr_sel_prob_home"] = lr_sel_preds[CURRENT_SEASON_START]
+        cur_all["lr_all_prob_home"] = all56_preds[CURRENT_SEASON_START]
+        cur_all["lgb_prob_home"] = lgb_preds[CURRENT_SEASON_START]
+        cur_all["proj_total"] = tot_preds[CURRENT_SEASON_START]
+        for row in cur_all.itertuples(index=False):
+            oof_2026_rows.append(
+                {
+                    "gameId": int(row.gameId),
+                    "date": str(row.game_date),
+                    "awayTeam": str(row.away_team),
+                    "homeTeam": str(row.home_team),
+                    "awayGoals": int(row.away_goals),
+                    "homeGoals": int(row.home_goals),
+                    "totalGoals": int(row.total_goals),
+                    "homeWin": int(row.home_win),
+                    "awayGoalie": str(row.goalie_name_a),
+                    "homeGoalie": str(row.goalie_name_h),
+                    "awayGoalieId": int(row.goalie_id_a),
+                    "homeGoalieId": int(row.goalie_id_h),
+                    "awayGoalieBackup": bool(row.g_is_backup_a >= 0.5),
+                    "homeGoalieBackup": bool(row.g_is_backup_h >= 0.5),
+                    "awayGoalieSvPct2Yr": round(float(row.g_svpct_2yr_shrunk_a), 3),
+                    "homeGoalieSvPct2Yr": round(float(row.g_svpct_2yr_shrunk_h), 3),
+                    "awayGoalieGsax2Yr": round(float(row.g_gsax60_2yr_shrunk_a), 2),
+                    "homeGoalieGsax2Yr": round(float(row.g_gsax60_2yr_shrunk_h), 2),
+                    "homeElo": round(float(row.home_elo), 1),
+                    "awayElo": round(float(row.away_elo), 1),
+                    "homeB2B": bool(row.is_b2b_h >= 0.5),
+                    "awayB2B": bool(row.is_b2b_a >= 0.5),
+                    "homeRestDays": int(row.rest_days_h),
+                    "awayRestDays": int(row.rest_days_a),
+                    "homeWinProb": float(row.ens_prob_home),
+                    "lrSelProb": float(row.lr_sel_prob_home),
+                    "lrAllProb": float(row.lr_all_prob_home),
+                    "lgbProb": float(row.lgb_prob_home),
+                    "projectedTotal": float(row.proj_total),
+                }
+            )
+
     # Print key headline summary
     ens_row = next(m for m in model_summary if m["id"] == "ensemble")
     sel_row = next(m for m in model_summary if m["id"] == "logreg_selected")
@@ -507,6 +643,11 @@ def run_feature_selection_and_analysis(df: pd.DataFrame) -> dict[str, Any]:
     return {
         "selectedFeatures": selected_features,
         "bestCAll56": best_c_all,
+        "totalsDispersionVar": round(totals_var, 4),
+        "totalsResiduals5yr": (y_tot_5 - p_tot_5).tolist(),
+        "totalsMae5yr": round(totals_mae_5yr, 3),
+        "totalsMae2026": round(totals_mae_26, 3),
+        "oof2026": oof_2026_rows,
         "ensembleWeights": {
             "logreg_selected": round(w_lr_sel, 4),
             "logreg_all56": round(w_lr_all, 4),
@@ -527,6 +668,8 @@ def run_feature_selection_and_analysis(df: pd.DataFrame) -> dict[str, Any]:
             "seasonBreakdown": season_breakdown,
             "calibrationBins": calibration_bins,
             "confidenceTiers": confidence_tiers,
+            "totalsMae5yr": round(totals_mae_5yr, 3),
+            "totalsMae2026": round(totals_mae_26, 3),
             "ensembleWeights": {
                 "logregSelected": round(w_lr_sel * 100.0, 1),
                 "logregAll56": round(w_lr_all * 100.0, 1),

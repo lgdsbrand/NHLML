@@ -38,20 +38,133 @@ export interface GameContext {
   awayL10: string;
 }
 
+export interface VegasOdds {
+  provider: string;
+  details: string;
+  homeML: number | null;
+  awayML: number | null;
+  homeOpenML: number | null;
+  awayOpenML: number | null;
+  homeImpliedProb: number | null;
+  awayImpliedProb: number | null;
+  homeNoVigProb: number | null;
+  awayNoVigProb: number | null;
+  homeSpread: number | null;
+  awaySpread: number | null;
+  homeSpreadOdds: number | null;
+  awaySpreadOdds: number | null;
+  overUnder: number | null;
+  overOdds: number | null;
+  underOdds: number | null;
+  overNoVigProb: number | null;
+  underNoVigProb: number | null;
+}
+
+export interface TotalsPrediction {
+  projectedTotal: number;
+  line: number;
+  pick: "OVER" | "UNDER";
+  overProb: number;
+  underProb: number;
+  edge: number | null;
+  confidenceScore: number;
+  grade: string;
+  recommendedUnits: number;
+}
+
+export interface GameOutcome {
+  awayGoals: number;
+  homeGoals: number;
+  totalGoals: number;
+  actualWinner: string;
+  mlResult: "HIT" | "MISS";
+  mlUnits: number;
+  ouResult: "HIT" | "MISS" | "PUSH";
+  ouUnits: number;
+}
+
+export interface TeamBettingSplits {
+  atsOverall: string;
+  atsHome: string;
+  atsAway: string;
+  atsL10: string;
+  ouOverall: string;
+  ouHome: string;
+  ouAway: string;
+  ouL10: string;
+  avgTotalGoals: number;
+  avgGF: number;
+  avgGA: number;
+}
+
+export interface TeamLast10Game {
+  gameId: number;
+  date: string;
+  opponent: string;
+  isHome: boolean;
+  teamGoals: number;
+  oppGoals: number;
+  totalGoals: number;
+  won: boolean;
+  spread: number;
+  atsResult: "W" | "L";
+  ouLine: number;
+  ouResult: "O" | "U" | "P";
+  goalieName: string;
+  goalieBackup: boolean;
+}
+
+export interface HeadToHeadGame {
+  gameId: number;
+  date: string;
+  awayTeam: string;
+  homeTeam: string;
+  awayGoals: number;
+  homeGoals: number;
+  totalGoals: number;
+  winner: string;
+  awayGoalie: string;
+  homeGoalie: string;
+}
+
+export interface HeadToHeadSummary {
+  games: number;
+  awayWins: number;
+  homeWins: number;
+  avgTotal: number;
+  overs6: number;
+  unders6: number;
+  pushes6: number;
+}
+
+export interface MatchupDetails {
+  awayBettingSplits: TeamBettingSplits | null;
+  homeBettingSplits: TeamBettingSplits | null;
+  awayLast10: TeamLast10Game[];
+  homeLast10: TeamLast10Game[];
+  headToHead: HeadToHeadGame[];
+  h2hSummary: HeadToHeadSummary;
+}
+
 export interface PredictedGame {
   gameId: number;
   date: string;
   startTimeUTC: string;
   gameState: string;
+  isCompleted: boolean;
   venue: string;
   awayTeam: string;
   awayTeamName: string;
   awayLogo: string;
   awayRecord: string;
+  awaySplitRecord: string;
+  awayL10: string;
   homeTeam: string;
   homeTeamName: string;
   homeLogo: string;
   homeRecord: string;
+  homeSplitRecord: string;
+  homeL10: string;
   homeWinProb: number;
   awayWinProb: number;
   homeFairOdds: string;
@@ -59,24 +172,103 @@ export interface PredictedGame {
   predictedWinner: string;
   confidence: number;
   confidenceTier: string;
+  confidenceScore: number;
+  confidenceGrade: string;
+  recommendedUnits: number;
+  mlEdge: number | null;
   subModels: {
     logregSelected: number;
     logregAll56: number;
     lgbm: number;
   };
+  vegas: VegasOdds | null;
+  totals: TotalsPrediction;
+  outcome: GameOutcome | null;
   homeGoalie: GoalieSnapshot;
   awayGoalie: GoalieSnapshot;
   context: GameContext;
   keyFactors: KeyFactor[];
+  details: MatchupDetails;
+}
+
+export interface SuggestedPlayRules {
+  minConfidence: number;
+  minEdge: number;
+  minOdds: number;
+  maxOdds: number;
 }
 
 export interface PredictionsPayload {
   generatedAt: string;
   season: string;
   slateDate: string;
+  yesterdayDate: string;
+  upcomingDates: string[];
   totalHistoricalGames: number;
   historicalTeamGamesMatched: number;
+  defaultRules: SuggestedPlayRules;
   games: PredictedGame[];
+}
+
+export interface SnapshotMarketStat {
+  market: string;
+  wins: number;
+  losses: number;
+  pushes: number;
+  winPct: number;
+  netUnits: number;
+  roiPct: number;
+}
+
+export interface CumulativeUnitsPoint {
+  date: string;
+  mlUnits: number;
+  ouUnits: number;
+  suggestedUnits: number;
+}
+
+export interface SuggestedLedgerRow {
+  gameId: number;
+  date: string;
+  matchup: string;
+  score: string;
+  market: string;
+  play: string;
+  odds: string;
+  modelProb: number;
+  edge: number | null;
+  confidenceScore: number;
+  grade: string;
+  units: number;
+  result: "WIN" | "LOSS" | "PUSH";
+  netUnits: number;
+}
+
+export interface SnapshotPayload {
+  generatedAt: string;
+  season: string;
+  oddsProvider: string;
+  defaultRules: SuggestedPlayRules;
+  moneyline: SnapshotMarketStat;
+  overUnder: SnapshotMarketStat;
+  suggestedPlays: SnapshotMarketStat & { totalUnitsRisked: number };
+  yesterdayRecap: {
+    date: string;
+    games: number;
+    mlWins: number;
+    mlLosses: number;
+    mlNetUnits: number;
+    ouWins: number;
+    ouLosses: number;
+    ouPushes: number;
+    ouNetUnits: number;
+    suggestedWins: number;
+    suggestedLosses: number;
+    suggestedNetUnits: number;
+  };
+  marketBreakdown: SnapshotMarketStat[];
+  cumulativeUnitsCurve: CumulativeUnitsPoint[];
+  recentSuggestedLedger: SuggestedLedgerRow[];
 }
 
 export interface ModelMetricRow {
@@ -133,6 +325,8 @@ export interface BacktestPayload {
   seasonBreakdown: SeasonBreakdownRow[];
   calibrationBins: CalibrationBin[];
   confidenceTiers: ConfidenceTierRow[];
+  totalsMae5yr?: number;
+  totalsMae2026?: number;
   ensembleWeights: {
     logregSelected: number;
     logregAll56: number;
@@ -201,6 +395,8 @@ export interface PowerRankingTeam {
   conference: string;
   division: string;
   record: string;
+  homeRecord?: string;
+  roadRecord?: string;
   points: number;
   pointPctg: number;
   goalDiff: number;
@@ -214,6 +410,8 @@ export interface PowerRankingTeam {
   ppPct: number;
   pkPct: number;
   teamGsax60: number;
+  atsOverall?: string;
+  ouOverall?: string;
   primaryGoalie: {
     playerId: number;
     name: string;

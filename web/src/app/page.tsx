@@ -6,6 +6,7 @@ import type {
   FeatureAnalysisPayload,
   PowerRankingsPayload,
   PredictionsPayload,
+  SnapshotPayload,
 } from "@/lib/types";
 
 function readJson<T>(filename: string): T {
@@ -15,6 +16,7 @@ function readJson<T>(filename: string): T {
 
 export default function HomePage() {
   const predictions = readJson<PredictionsPayload>("predictions.json");
+  const snapshot = readJson<SnapshotPayload>("snapshot.json");
   const backtest = readJson<BacktestPayload>("backtest.json");
   const featureAnalysis = readJson<FeatureAnalysisPayload>("feature_analysis.json");
   const powerRankings = readJson<PowerRankingsPayload>("power_rankings.json");
@@ -22,6 +24,7 @@ export default function HomePage() {
   return (
     <DashboardClient
       predictions={predictions}
+      snapshot={snapshot}
       backtest={backtest}
       featureAnalysis={featureAnalysis}
       powerRankings={powerRankings}

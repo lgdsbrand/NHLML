@@ -106,6 +106,25 @@ FEATURE_CATALOG: list[tuple[str, str, str, str]] = [
 FEATURE_COLS = [f[0] for f in FEATURE_CATALOG]
 FEATURE_META = {f[0]: {"label": f[1], "category": f[2], "description": f[3]} for f in FEATURE_CATALOG}
 
+# 15 combined pace, scoring, special-teams, and 2-season starting goalie features for O/U Totals
+TOTAL_FEATURE_COLS: list[str] = [
+    "sum_xgf_60_5on5_20",
+    "sum_xga_60_5on5_20",
+    "sum_hd_xgf_60_20",
+    "sum_hd_xga_60_20",
+    "sum_pp_xg60_season",
+    "sum_pk_xga60_season",
+    "sum_pp_pct_season",
+    "sum_pk_pct_season",
+    "sum_sh_pct_5on5_20",
+    "sum_pdo_20",
+    "sum_g_gsax60_2yr_shrunk",
+    "sum_g_gsax60_this_yr_shrunk",
+    "sum_g_svpct_2yr_shrunk",
+    "sum_g_is_backup",
+    "sum_b2b",
+]
+
 # Franchise continuity mapping for Elo carryover across relocations
 FRANCHISE_MAP = {"ARI": "UTA"}
 
@@ -914,8 +933,26 @@ def build_matchup_dataset() -> tuple[pd.DataFrame, dict[str, Any]]:
     games["diff_faceoff_pct_20"] = games["faceoff_pct_20_h"] - games["faceoff_pct_20_a"]
     games["diff_takeaway_giveaway_20"] = games["takeaway_giveaway_20_h"] - games["takeaway_giveaway_20_a"]
 
+    # Combined Total-Goals (O/U) Features (strictly pre-game)
+    games["total_goals"] = games["home_goals"] + games["away_goals"]
+    games["sum_xgf_60_5on5_20"] = games["xgf_60_5on5_20_h"] + games["xgf_60_5on5_20_a"]
+    games["sum_xga_60_5on5_20"] = games["xga_60_5on5_20_h"] + games["xga_60_5on5_20_a"]
+    games["sum_hd_xgf_60_20"] = games["hd_xgf_60_20_h"] + games["hd_xgf_60_20_a"]
+    games["sum_hd_xga_60_20"] = games["hd_xga_60_20_h"] + games["hd_xga_60_20_a"]
+    games["sum_pp_xg60_season"] = games["pp_xg60_season_h"] + games["pp_xg60_season_a"]
+    games["sum_pk_xga60_season"] = games["pk_xga60_season_h"] + games["pk_xga60_season_a"]
+    games["sum_pp_pct_season"] = games["pp_pct_season_h"] + games["pp_pct_season_a"]
+    games["sum_pk_pct_season"] = games["pk_pct_season_h"] + games["pk_pct_season_a"]
+    games["sum_sh_pct_5on5_20"] = games["sh_pct_5on5_20_h"] + games["sh_pct_5on5_20_a"]
+    games["sum_pdo_20"] = games["pdo_20_h"] + games["pdo_20_a"]
+    games["sum_g_gsax60_2yr_shrunk"] = games["g_gsax60_2yr_shrunk_h"] + games["g_gsax60_2yr_shrunk_a"]
+    games["sum_g_gsax60_this_yr_shrunk"] = games["g_gsax60_this_yr_shrunk_h"] + games["g_gsax60_this_yr_shrunk_a"]
+    games["sum_g_svpct_2yr_shrunk"] = games["g_svpct_2yr_shrunk_h"] + games["g_svpct_2yr_shrunk_a"]
+    games["sum_g_is_backup"] = games["g_is_backup_h"] + games["g_is_backup_a"]
+    games["sum_b2b"] = games["is_b2b_h"] + games["is_b2b_a"]
+
     # Ensure zero NaNs in feature columns
-    for col in FEATURE_COLS:
+    for col in FEATURE_COLS + TOTAL_FEATURE_COLS:
         games[col] = pd.to_numeric(games[col], errors="coerce").fillna(0.0)
 
     meta_cols = [
@@ -927,6 +964,7 @@ def build_matchup_dataset() -> tuple[pd.DataFrame, dict[str, Any]]:
         "away_team",
         "home_goals",
         "away_goals",
+        "total_goals",
         "home_win",
         "home_elo",
         "away_elo",
@@ -946,8 +984,8 @@ def build_matchup_dataset() -> tuple[pd.DataFrame, dict[str, Any]]:
         "rest_days_a",
     ]
 
-    out_df = games[meta_cols + FEATURE_COLS].copy()
-    print(f"Built matchup dataset: {len(out_df):,} games across seasons {sorted(out_df['season'].unique().tolist())}, {len(FEATURE_COLS)} features.")
+    out_df = games[meta_cols + FEATURE_COLS + TOTAL_FEATURE_COLS].copy()
+    print(f"Built matchup dataset: {len(out_df):,} games across seasons {sorted(out_df['season'].unique().tolist())}, {len(FEATURE_COLS)} ML features + {len(TOTAL_FEATURE_COLS)} O/U features.")
 
     live_context = {
         "team_state": latest_team_state,
@@ -968,8 +1006,8 @@ def extract_live_matchup_features(
     live_context: dict[str, Any],
 ) -> tuple[dict[str, float], dict[str, Any]]:
     """
-    Construct the exact 56-feature dictionary for an upcoming NHL game using the
-    same formulas as historical training/backtest (zero train/serve skew).
+    Construct the exact 56 ML + 15 Total Goals feature dictionary for an upcoming NHL game
+    using the same formulas as historical training/backtest (zero train/serve skew).
     """
     home_team = normalize_team(home_team)
     away_team = normalize_team(away_team)
@@ -1063,6 +1101,22 @@ def extract_live_matchup_features(
         "diff_home_road_split": hs["home_win_pct_split"] - as_["road_win_pct_split"],
         "diff_faceoff_pct_20": hs["faceoff_pct_20"] - as_["faceoff_pct_20"],
         "diff_takeaway_giveaway_20": hs["takeaway_giveaway_20"] - as_["takeaway_giveaway_20"],
+        # Combined Total-Goals (O/U) features
+        "sum_xgf_60_5on5_20": hs["xgf_60_5on5_20"] + as_["xgf_60_5on5_20"],
+        "sum_xga_60_5on5_20": hs["xga_60_5on5_20"] + as_["xga_60_5on5_20"],
+        "sum_hd_xgf_60_20": hs["hd_xgf_60_20"] + as_["hd_xgf_60_20"],
+        "sum_hd_xga_60_20": hs["hd_xga_60_20"] + as_["hd_xga_60_20"],
+        "sum_pp_xg60_season": hs["pp_xg60_season"] + as_["pp_xg60_season"],
+        "sum_pk_xga60_season": hs["pk_xga60_season"] + as_["pk_xga60_season"],
+        "sum_pp_pct_season": hs["pp_pct_season"] + as_["pp_pct_season"],
+        "sum_pk_pct_season": hs["pk_pct_season"] + as_["pk_pct_season"],
+        "sum_sh_pct_5on5_20": hs["sh_pct_5on5_20"] + as_["sh_pct_5on5_20"],
+        "sum_pdo_20": hs["pdo_20"] + as_["pdo_20"],
+        "sum_g_gsax60_2yr_shrunk": home_goalie_feats["g_gsax60_2yr_shrunk"] + away_goalie_feats["g_gsax60_2yr_shrunk"],
+        "sum_g_gsax60_this_yr_shrunk": home_goalie_feats["g_gsax60_this_yr_shrunk"] + away_goalie_feats["g_gsax60_this_yr_shrunk"],
+        "sum_g_svpct_2yr_shrunk": home_goalie_feats["g_svpct_2yr_shrunk"] + away_goalie_feats["g_svpct_2yr_shrunk"],
+        "sum_g_is_backup": home_goalie_feats["g_is_backup"] + away_goalie_feats["g_is_backup"],
+        "sum_b2b": h_b2b + a_b2b,
     }
 
     context = {

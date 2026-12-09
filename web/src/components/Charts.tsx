@@ -5,6 +5,7 @@ import type {
   CalibrationBin,
   CategoryAblationRow,
   ConfidenceTierRow,
+  CumulativeUnitsPoint,
   SeasonBreakdownRow,
   SelectionCurvePoint,
 } from "@/lib/types";
@@ -433,3 +434,104 @@ export function SelectionCurveChart({ curve }: { curve: SelectionCurvePoint[] })
     </svg>
   );
 }
+
+export function CumulativeUnitsChart({ data }: { data: CumulativeUnitsPoint[] }) {
+  if (data.length < 2) return null;
+  const W = 680;
+  const H = 250;
+  const pad = { top: 20, right: 24, bottom: 34, left: 52 };
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+
+  const vals = data.flatMap((d) => [d.suggestedUnits, d.mlUnits, d.ouUnits, 0]);
+  const minY = Math.floor(Math.min(...vals) - 2);
+  const maxY = Math.ceil(Math.max(...vals) + 2);
+
+  const xPos = (i: number) => pad.left + (i / Math.max(data.length - 1, 1)) * plotW;
+  const yPos = (v: number) => pad.top + ((maxY - v) / Math.max(maxY - minY, 1)) * plotH;
+
+  const makePath = (getter: (d: CumulativeUnitsPoint) => number) =>
+    data
+      .map((d, i) => `${i === 0 ? "M" : "L"}${xPos(i).toFixed(1)},${yPos(getter(d)).toFixed(1)}`)
+      .join(" ");
+
+  const yTicks = 4;
+  const ticks = Array.from({ length: yTicks + 1 }, (_, i) => minY + ((maxY - minY) * i) / yTicks);
+  const labelStep = Math.max(1, Math.floor(data.length / 6));
+
+  return (
+    <div>
+      <div className="chart-legend">
+        <span className="legend-item">
+          <span className="legend-swatch" style={{ background: "#0d8a55" }} />
+          Suggested Plays (Units)
+        </span>
+        <span className="legend-item">
+          <span className="legend-swatch" style={{ background: "#0f52ba" }} />
+          All Moneyline (1u flat)
+        </span>
+        <span className="legend-item">
+          <span className="legend-swatch" style={{ background: "#b45309" }} />
+          All Over/Under (1u flat)
+        </span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="chart-svg" role="img" aria-label="Cumulative net units profit curve">
+        {ticks.map((t, i) => (
+          <g key={i}>
+            <line
+              x1={pad.left}
+              x2={W - pad.right}
+              y1={yPos(t)}
+              y2={yPos(t)}
+              stroke="#e2e8f0"
+              strokeWidth="1"
+            />
+            <text
+              x={pad.left - 8}
+              y={yPos(t) + 3.5}
+              textAnchor="end"
+              fontSize="10"
+              fill="#64748b"
+              fontFamily="var(--font-mono)"
+            >
+              {t >= 0 ? `+${t.toFixed(0)}u` : `${t.toFixed(0)}u`}
+            </text>
+          </g>
+        ))}
+
+        {/* Zero baseline */}
+        <line
+          x1={pad.left}
+          x2={W - pad.right}
+          y1={yPos(0)}
+          y2={yPos(0)}
+          stroke="#64748b"
+          strokeWidth="1.2"
+          strokeDasharray="4 4"
+        />
+
+        <path d={makePath((d) => d.ouUnits)} fill="none" stroke="#b45309" strokeWidth="1.8" opacity="0.8" />
+        <path d={makePath((d) => d.mlUnits)} fill="none" stroke="#0f52ba" strokeWidth="2.1" opacity="0.85" />
+        <path d={makePath((d) => d.suggestedUnits)} fill="none" stroke="#0d8a55" strokeWidth="2.8" />
+
+        {data.map((d, i) => {
+          if (i !== 0 && i !== data.length - 1 && i % labelStep !== 0) return null;
+          return (
+            <text
+              key={d.date}
+              x={xPos(i)}
+              y={H - 12}
+              textAnchor="middle"
+              fontSize="10"
+              fill="#64748b"
+              fontFamily="var(--font-mono)"
+            >
+              {d.date.slice(5)}
+            </text>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+

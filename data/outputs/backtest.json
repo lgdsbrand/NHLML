@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T18:32:14Z",
+  "generatedAt": "2026-12-09T19:05:13Z",
   "evalSeasons5yr": [
     "2021-22",
     "2022-23",
@@ -286,6 +286,8 @@
       "actualWinRate": 70.5
     }
   ],
+  "totalsMae5yr": 1.861,
+  "totalsMae2026": 1.889,
   "ensembleWeights": {
     "logregSelected": 85.0,
     "logregAll56": 10.0,

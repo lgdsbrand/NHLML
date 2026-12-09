@@ -1,11 +1,12 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useSyncExternalStore } from "react";
 import {
   CalibrationChart,
   CategoryAblationChart,
   ConfidenceTiersChart,
+  CumulativeUnitsChart,
   SeasonLogLossChart,
   SelectionCurveChart,
 } from "./Charts";
@@ -17,9 +18,13 @@ import type {
   PowerRankingTeam,
   PredictedGame,
   PredictionsPayload,
+  SnapshotPayload,
+  SuggestedPlayRules,
+  TeamLast10Game,
 } from "@/lib/types";
 
-type TabId = "predictions" | "backtest" | "features" | "rankings";
+type TabId = "predictions" | "snapshot" | "backtest" | "features" | "rankings";
+type DetailsSubTab = "splits" | "away10" | "home10" | "h2h";
 type RankSortKey =
   | "rank"
   | "elo"
@@ -31,9 +36,29 @@ type RankSortKey =
 
 interface Props {
   predictions: PredictionsPayload;
+  snapshot: SnapshotPayload;
   backtest: BacktestPayload;
   featureAnalysis: FeatureAnalysisPayload;
   powerRankings: PowerRankingsPayload;
+}
+
+interface ComputedSuggestedPlay {
+  id: string;
+  gameId: number;
+  date: string;
+  matchup: string;
+  market: "Moneyline" | "Over/Under";
+  playLabel: string;
+  odds: number;
+  modelProb: number;
+  vegasProb: number | null;
+  edge: number;
+  confidenceScore: number;
+  grade: string;
+  units: number;
+  isCompleted: boolean;
+  result?: "HIT" | "MISS" | "PUSH";
+  actualUnits?: number;
 }
 
 function formatDateShort(dateStr: string): string {
@@ -49,7 +74,7 @@ function formatDateShort(dateStr: string): string {
 }
 
 function formatGameTime(utcStr: string): string {
-  if (!utcStr) return "TBD";
+  if (!utcStr) return "Final";
   const dt = new Date(utcStr);
   if (Number.isNaN(dt.getTime())) return "TBD";
   return (
@@ -61,6 +86,30 @@ function formatGameTime(utcStr: string): string {
   );
 }
 
+function formatAmerican(odds: number | null | undefined): string {
+  if (odds === null || odds === undefined) return "—";
+  return odds > 0 ? `+${odds}` : `${odds}`;
+}
+
+function calcToWin(stakeDollars: number, odds: number | null | undefined): number {
+  const o = odds && odds !== 0 ? odds : -110;
+  if (o > 0) return stakeDollars * (o / 100);
+  return stakeDollars * (100 / Math.abs(o));
+}
+
+function formatMoney(v: number, signed = false): string {
+  const abs = Math.abs(v).toLocaleString("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  });
+  if (!signed) return `$${abs}`;
+  return v >= 0 ? `+$${abs}` : `-$${abs}`;
+}
+
+function formatUnits(v: number): string {
+  return `${v >= 0 ? "+" : ""}${v.toFixed(2)}u`;
+}
+
 function formatGsax(v: number): string {
   return `${v >= 0 ? "+" : ""}${v.toFixed(2)}`;
 }
@@ -69,11 +118,17 @@ function formatSvPct(v: number): string {
   return v.toFixed(3).replace(/^0/, "");
 }
 
-function tierClass(tier: string): string {
-  if (tier === "High Conviction") return "tier-badge tier-high";
-  if (tier === "Strong") return "tier-badge tier-strong";
-  if (tier === "Lean") return "tier-badge tier-lean";
-  return "tier-badge tier-tossup";
+function gradeClass(grade: string): string {
+  if (grade.startsWith("A")) return "grade-pill grade-a";
+  if (grade.startsWith("B")) return "grade-pill grade-b";
+  return "grade-pill grade-c";
+}
+
+function edgeClass(edge: number | null | undefined): string {
+  if (edge === null || edge === undefined) return "edge-badge edge-flat";
+  if (edge >= 1.5) return "edge-badge edge-pos";
+  if (edge <= -1.5) return "edge-badge edge-neg";
+  return "edge-badge edge-flat";
 }
 
 function GoalieAvatar({ src, name }: { src: string; name: string }) {
@@ -147,22 +202,124 @@ function GoalieSideBlock({
   );
 }
 
-function GameCard({ game }: { game: PredictedGame }) {
+function Last10Table({ games, team }: { games: TeamLast10Game[]; team: string }) {
+  if (!games.length) {
+    return <p style={{ fontSize: "12px", color: "#64748b" }}>No recent games found for {team}.</p>;
+  }
+  return (
+    <div className="table-wrap">
+      <table className="mini-table">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Matchup</th>
+            <th>Score</th>
+            <th>W/L</th>
+            <th>ATS</th>
+            <th>O/U</th>
+            <th>Goalie</th>
+          </tr>
+        </thead>
+        <tbody>
+          {games.map((g) => (
+            <tr key={`${team}-${g.gameId}`}>
+              <td>{g.date.slice(5)}</td>
+              <td>
+                {g.isHome ? "vs" : "@"} {g.opponent}
+              </td>
+              <td>
+                {g.teamGoals}–{g.oppGoals}
+              </td>
+              <td style={{ color: g.won ? "#0d8a55" : "#c81e3a", fontWeight: 700 }}>
+                {g.won ? "W" : "L"}
+              </td>
+              <td style={{ color: g.atsResult === "W" ? "#0d8a55" : "#c81e3a" }}>
+                {g.atsResult} ({g.spread > 0 ? `+${g.spread}` : g.spread})
+              </td>
+              <td style={{ color: g.ouResult === "O" ? "#0f52ba" : g.ouResult === "U" ? "#b45309" : "#64748b" }}>
+                {g.ouResult} ({g.ouLine})
+              </td>
+              <td style={{ fontFamily: "var(--font-sans)", fontSize: "11px" }}>
+                {g.goalieName}
+                {g.goalieBackup ? " (BKP)" : ""}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function GameCard({
+  game,
+  unitSize,
+}: {
+  game: PredictedGame;
+  unitSize: number;
+}) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsTab, setDetailsTab] = useState<DetailsSubTab>("splits");
+
   const homeFav = game.homeWinProb >= 50;
+  const pickOdds = game.vegas
+    ? homeFav
+      ? game.vegas.homeML
+      : game.vegas.awayML
+    : null;
+  const stakeDollars = game.recommendedUnits * unitSize;
+  const toWinDollars = calcToWin(stakeDollars, pickOdds);
+
+  const ouPickOdds = game.vegas
+    ? game.totals.pick === "OVER"
+      ? game.vegas.overOdds
+      : game.vegas.underOdds
+    : -110;
+
   return (
     <article className="game-card">
       <div className="game-card-top">
         <div className="game-meta-left">
           <span className="mono" style={{ fontWeight: 600, color: "#0b192c" }}>
-            {formatDateShort(game.date)} · {formatGameTime(game.startTimeUTC)}
+            {formatDateShort(game.date)} · {game.isCompleted ? "FINAL" : formatGameTime(game.startTimeUTC)}
           </span>
-          {game.venue && <span>· {game.venue}</span>}
+          {!game.isCompleted && game.venue && <span>· {game.venue}</span>}
         </div>
-        <span className={tierClass(game.confidenceTier)}>{game.confidenceTier}</span>
+        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+          <span className={gradeClass(game.confidenceGrade)} title="Confidence Rating (0-100)">
+            {game.confidenceScore}/100 · {game.confidenceGrade}
+          </span>
+        </div>
       </div>
 
       <div className="game-card-body">
-        {/* Teams Row */}
+        {/* Completed Yesterday Outcome Banner */}
+        {game.isCompleted && game.outcome && (
+          <div className="outcome-banner">
+            <span>
+              FINAL: <strong>{game.awayTeam} {game.outcome.awayGoals}</strong> –{" "}
+              <strong>{game.homeTeam} {game.outcome.homeGoals}</strong> (Tot {game.outcome.totalGoals})
+            </span>
+            <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+              <span className={game.outcome.mlResult === "HIT" ? "hit-badge" : "miss-badge"}>
+                ML {game.outcome.mlResult} ({formatUnits(game.outcome.mlUnits)})
+              </span>
+              <span
+                className={
+                  game.outcome.ouResult === "HIT"
+                    ? "hit-badge"
+                    : game.outcome.ouResult === "MISS"
+                      ? "miss-badge"
+                      : "cat-badge"
+                }
+              >
+                O/U {game.outcome.ouResult} ({formatUnits(game.outcome.ouUnits)})
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Teams Row with Overall, Road/Home Split, and L10 Records */}
         <div className="matchup-row">
           <div className="team-side away">
             <img src={game.awayLogo} alt={game.awayTeam} className="team-logo" loading="lazy" />
@@ -172,8 +329,13 @@ function GameCard({ game }: { game: PredictedGame }) {
                 {!homeFav && <span className="pick-tag">PICK</span>}
                 {game.context.awayB2B && <span className="b2b-tag">B2B</span>}
               </div>
+              <div className="team-records-line">
+                Ovr <strong>{game.awayRecord || "—"}</strong> · Road{" "}
+                <strong>{game.awaySplitRecord || "—"}</strong> · L10{" "}
+                <strong>{game.awayL10 || "—"}</strong>
+              </div>
               <div className="team-sub">
-                {game.awayRecord || "—"} · Elo <span className="mono">{game.context.awayElo.toFixed(0)}</span> · xG{" "}
+                Elo <span className="mono">{game.context.awayElo.toFixed(0)}</span> · 5v5 xG{" "}
                 <span className="mono">{game.context.awayXgPct.toFixed(1)}%</span>
               </div>
             </div>
@@ -189,8 +351,13 @@ function GameCard({ game }: { game: PredictedGame }) {
                 {homeFav && <span className="pick-tag">PICK</span>}
                 <span className="team-abbrev">{game.homeTeam}</span>
               </div>
+              <div className="team-records-line">
+                Ovr <strong>{game.homeRecord || "—"}</strong> · Home{" "}
+                <strong>{game.homeSplitRecord || "—"}</strong> · L10{" "}
+                <strong>{game.homeL10 || "—"}</strong>
+              </div>
               <div className="team-sub">
-                {game.homeRecord || "—"} · Elo <span className="mono">{game.context.homeElo.toFixed(0)}</span> · xG{" "}
+                Elo <span className="mono">{game.context.homeElo.toFixed(0)}</span> · 5v5 xG{" "}
                 <span className="mono">{game.context.homeXgPct.toFixed(1)}%</span>
               </div>
             </div>
@@ -231,6 +398,66 @@ function GameCard({ game }: { game: PredictedGame }) {
           </div>
         </div>
 
+        {/* Vegas DraftKings vs Model Comparison Grid */}
+        <div className="odds-compare-grid">
+          <div className="odds-col">
+            <span className="odds-col-lbl">
+              {game.vegas ? `${game.vegas.provider} ML` : "Vegas ML"}
+            </span>
+            <span className="odds-col-val">
+              {game.vegas
+                ? `${game.awayTeam} ${formatAmerican(game.vegas.awayML)} / ${game.homeTeam} ${formatAmerican(game.vegas.homeML)}`
+                : "Line Not Posted Yet"}
+            </span>
+            <span className="odds-col-sub">
+              {game.mlEdge !== null && game.vegas ? (
+                <>
+                  Pick Edge:{" "}
+                  <span className={edgeClass(game.mlEdge)}>
+                    {game.mlEdge >= 0 ? "+" : ""}
+                    {game.mlEdge.toFixed(1)}%
+                  </span>
+                </>
+              ) : (
+                `Model Pick: ${game.predictedWinner} (${game.confidence.toFixed(1)}%)`
+              )}
+            </span>
+          </div>
+
+          <div className="odds-col">
+            <span className="odds-col-lbl">Over / Under ({game.totals.line})</span>
+            <span className="odds-col-val">
+              {game.totals.pick} {game.totals.line}{" "}
+              <span style={{ color: "#475569", fontWeight: 500 }}>
+                ({formatAmerican(ouPickOdds)})
+              </span>
+            </span>
+            <span className="odds-col-sub">
+              Proj <strong>{game.totals.projectedTotal.toFixed(2)}</strong> ·{" "}
+              {game.totals.edge !== null ? (
+                <span className={edgeClass(game.totals.edge)}>
+                  {game.totals.edge >= 0 ? "+" : ""}
+                  {game.totals.edge.toFixed(1)}%
+                </span>
+              ) : (
+                `${(game.totals.pick === "OVER" ? game.totals.overProb : game.totals.underProb).toFixed(1)}%`
+              )}
+            </span>
+          </div>
+
+          <div className="odds-col">
+            <span className="odds-col-lbl">Model Stake Sizing</span>
+            <span className="odds-col-val">
+              {game.predictedWinner} · {game.recommendedUnits.toFixed(1)}u ({formatMoney(stakeDollars)})
+            </span>
+            <span className="odds-col-sub">
+              {pickOdds !== null
+                ? `To Win ${formatMoney(toWinDollars)} @ ${formatAmerican(pickOdds)}`
+                : `Puck Line: ${game.vegas?.homeSpread ?? -1.5}`}
+            </span>
+          </div>
+        </div>
+
         {/* Projected 2-Season Starting Goalies */}
         <div className="goalie-strip">
           <GoalieSideBlock goalie={game.awayGoalie} side="away" />
@@ -243,17 +470,221 @@ function GameCard({ game }: { game: PredictedGame }) {
         </div>
 
         {/* Key Model Drivers */}
-        <div className="factors-list">
-          {game.keyFactors.map((f) => {
-            const isHome = f.favors === game.homeTeam;
-            return (
-              <span key={f.feature} className="factor-chip">
-                <span className={`factor-dot ${isHome ? "home" : "away"}`} />
-                <strong>{f.favors}</strong> {f.label}
-              </span>
-            );
-          })}
+        {game.keyFactors.length > 0 && (
+          <div className="factors-list">
+            {game.keyFactors.map((f) => {
+              const isHome = f.favors === game.homeTeam;
+              return (
+                <span key={f.feature} className="factor-chip">
+                  <span className={`factor-dot ${isHome ? "home" : "away"}`} />
+                  <strong>{f.favors}</strong> {f.label}
+                </span>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Expandable Details Dropdown Toggle */}
+        <div className="details-toggle-row">
+          <span className="mono" style={{ fontSize: "11px", color: "#64748b" }}>
+            H2H (L{game.details.h2hSummary.games}): {game.awayTeam} {game.details.h2hSummary.awayWins}–
+            {game.details.h2hSummary.homeWins} {game.homeTeam} · Avg Tot{" "}
+            {game.details.h2hSummary.avgTotal.toFixed(1)}
+          </span>
+          <button
+            id={`details-btn-${game.gameId}`}
+            type="button"
+            className={`details-btn ${detailsOpen ? "open" : ""}`}
+            onClick={() => setDetailsOpen(!detailsOpen)}
+          >
+            {detailsOpen ? "Hide Details ▲" : "Details & Splits ▾"}
+          </button>
         </div>
+
+        {/* Expandable Details Drawer: Betting Splits, Last 10 Overall, Last 10 H2H */}
+        {detailsOpen && (
+          <div className="details-drawer">
+            <div className="details-subtabs">
+              <button
+                type="button"
+                className={`subtab-btn ${detailsTab === "splits" ? "active" : ""}`}
+                onClick={() => setDetailsTab("splits")}
+              >
+                ATS &amp; O/U Splits
+              </button>
+              <button
+                type="button"
+                className={`subtab-btn ${detailsTab === "away10" ? "active" : ""}`}
+                onClick={() => setDetailsTab("away10")}
+              >
+                {game.awayTeam} Last 10
+              </button>
+              <button
+                type="button"
+                className={`subtab-btn ${detailsTab === "home10" ? "active" : ""}`}
+                onClick={() => setDetailsTab("home10")}
+              >
+                {game.homeTeam} Last 10
+              </button>
+              <button
+                type="button"
+                className={`subtab-btn ${detailsTab === "h2h" ? "active" : ""}`}
+                onClick={() => setDetailsTab("h2h")}
+              >
+                Last 10 H2H ({game.details.headToHead.length})
+              </button>
+            </div>
+
+            {detailsTab === "splits" && (
+              <div className="splits-compare">
+                <div className="split-box">
+                  <div className="split-box-title">{game.awayTeam} Betting Splits (2026–27)</div>
+                  {game.details.awayBettingSplits ? (
+                    <>
+                      <div className="split-row">
+                        <span>ATS Overall (Puck Line)</span>
+                        <strong>{game.details.awayBettingSplits.atsOverall}</strong>
+                      </div>
+                      <div className="split-row">
+                        <span>ATS Road / Last 10</span>
+                        <strong>
+                          {game.details.awayBettingSplits.atsAway} · L10 {game.details.awayBettingSplits.atsL10}
+                        </strong>
+                      </div>
+                      <div className="split-row">
+                        <span>O/U Overall</span>
+                        <strong>{game.details.awayBettingSplits.ouOverall}</strong>
+                      </div>
+                      <div className="split-row">
+                        <span>O/U Road / Last 10</span>
+                        <strong>
+                          {game.details.awayBettingSplits.ouAway} · L10 {game.details.awayBettingSplits.ouL10}
+                        </strong>
+                      </div>
+                      <div className="split-row">
+                        <span>Avg GF / GA (Total)</span>
+                        <strong>
+                          {game.details.awayBettingSplits.avgGF.toFixed(2)} /{" "}
+                          {game.details.awayBettingSplits.avgGA.toFixed(2)} (
+                          {game.details.awayBettingSplits.avgTotalGoals.toFixed(2)})
+                        </strong>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="split-row">No split data yet</div>
+                  )}
+                </div>
+
+                <div className="split-box">
+                  <div className="split-box-title">{game.homeTeam} Betting Splits (2026–27)</div>
+                  {game.details.homeBettingSplits ? (
+                    <>
+                      <div className="split-row">
+                        <span>ATS Overall (Puck Line)</span>
+                        <strong>{game.details.homeBettingSplits.atsOverall}</strong>
+                      </div>
+                      <div className="split-row">
+                        <span>ATS Home / Last 10</span>
+                        <strong>
+                          {game.details.homeBettingSplits.atsHome} · L10 {game.details.homeBettingSplits.atsL10}
+                        </strong>
+                      </div>
+                      <div className="split-row">
+                        <span>O/U Overall</span>
+                        <strong>{game.details.homeBettingSplits.ouOverall}</strong>
+                      </div>
+                      <div className="split-row">
+                        <span>O/U Home / Last 10</span>
+                        <strong>
+                          {game.details.homeBettingSplits.ouHome} · L10 {game.details.homeBettingSplits.ouL10}
+                        </strong>
+                      </div>
+                      <div className="split-row">
+                        <span>Avg GF / GA (Total)</span>
+                        <strong>
+                          {game.details.homeBettingSplits.avgGF.toFixed(2)} /{" "}
+                          {game.details.homeBettingSplits.avgGA.toFixed(2)} (
+                          {game.details.homeBettingSplits.avgTotalGoals.toFixed(2)})
+                        </strong>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="split-row">No split data yet</div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {detailsTab === "away10" && (
+              <Last10Table games={game.details.awayLast10} team={game.awayTeam} />
+            )}
+
+            {detailsTab === "home10" && (
+              <Last10Table games={game.details.homeLast10} team={game.homeTeam} />
+            )}
+
+            {detailsTab === "h2h" && (
+              <div>
+                <div
+                  className="mono"
+                  style={{
+                    fontSize: "11.5px",
+                    marginBottom: "8px",
+                    color: "#334155",
+                    background: "#eef2f7",
+                    padding: "6px 10px",
+                    borderRadius: "6px",
+                  }}
+                >
+                  Last {game.details.h2hSummary.games} Meetings: <strong>{game.awayTeam}</strong>{" "}
+                  {game.details.h2hSummary.awayWins} – <strong>{game.homeTeam}</strong>{" "}
+                  {game.details.h2hSummary.homeWins} · Avg Total{" "}
+                  <strong>{game.details.h2hSummary.avgTotal.toFixed(2)}</strong> · Over/Under 6.0:{" "}
+                  <strong>
+                    {game.details.h2hSummary.overs6}-{game.details.h2hSummary.unders6}
+                    {game.details.h2hSummary.pushes6 > 0 ? `-${game.details.h2hSummary.pushes6}` : ""}
+                  </strong>
+                </div>
+                <div className="table-wrap">
+                  <table className="mini-table">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Matchup</th>
+                        <th>Final</th>
+                        <th>Tot</th>
+                        <th>Goalies</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {game.details.headToHead.map((h) => (
+                        <tr key={h.gameId}>
+                          <td>{h.date}</td>
+                          <td>
+                            <span style={{ fontWeight: h.winner === h.awayTeam ? 700 : 400 }}>
+                              {h.awayTeam}
+                            </span>{" "}
+                            @{" "}
+                            <span style={{ fontWeight: h.winner === h.homeTeam ? 700 : 400 }}>
+                              {h.homeTeam}
+                            </span>
+                          </td>
+                          <td>
+                            {h.awayGoals}–{h.homeGoals}
+                          </td>
+                          <td>{h.totalGoals}</td>
+                          <td style={{ fontFamily: "var(--font-sans)", fontSize: "11px" }}>
+                            {h.awayGoalie} vs {h.homeGoalie}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </article>
   );
@@ -261,23 +692,74 @@ function GameCard({ game }: { game: PredictedGame }) {
 
 export default function DashboardClient({
   predictions,
+  snapshot,
   backtest,
   featureAnalysis,
   powerRankings,
 }: Props) {
   const [activeTab, setActiveTab] = useState<TabId>("predictions");
 
-  // Predictions tab filters
-  const uniqueDates = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const g of predictions.games) {
-      counts.set(g.date, (counts.get(g.date) || 0) + 1);
+  // Persistent Unit Size ($) Calculator (SSR-safe via useSyncExternalStore)
+  const unitSize = useSyncExternalStore(
+    (onStoreChange) => {
+      window.addEventListener("storage", onStoreChange);
+      window.addEventListener("nhlml-unit-change", onStoreChange);
+      return () => {
+        window.removeEventListener("storage", onStoreChange);
+        window.removeEventListener("nhlml-unit-change", onStoreChange);
+      };
+    },
+    () => {
+      try {
+        const saved = window.localStorage.getItem("nhlml_unit_size");
+        const parsed = saved ? Number(saved) : 100;
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : 100;
+      } catch {
+        return 100;
+      }
+    },
+    () => 100
+  );
+
+  const updateUnitSize = (val: number) => {
+    const clean = Math.max(1, Math.min(100000, Math.round(val)));
+    try {
+      window.localStorage.setItem("nhlml_unit_size", String(clean));
+      window.dispatchEvent(new Event("nhlml-unit-change"));
+    } catch {
+      // ignore storage errors
     }
-    return Array.from(counts.entries());
-  }, [predictions.games]);
+  };
+
+  // Interactive Suggested Play Filter Rules
+  const [rules, setRules] = useState<SuggestedPlayRules>(
+    predictions.defaultRules ?? {
+      minConfidence: 60,
+      minEdge: 2.0,
+      minOdds: -220,
+      maxOdds: 180,
+    }
+  );
+  const [includeMLPlays, setIncludeMLPlays] = useState<boolean>(true);
+  const [includeOUPlays, setIncludeOUPlays] = useState<boolean>(true);
+  const [showRulesBar, setShowRulesBar] = useState<boolean>(true);
+
+  // Schedule Dates (Yesterday + Today + Tomorrow + 2 Days Ahead)
+  const scheduleDates = useMemo(() => {
+    const counts = new Map<string, { count: number; isYesterday: boolean; isToday: boolean }>();
+    for (const g of predictions.games) {
+      const prev = counts.get(g.date);
+      counts.set(g.date, {
+        count: (prev?.count || 0) + 1,
+        isYesterday: g.date === predictions.yesterdayDate,
+        isToday: g.date === predictions.slateDate,
+      });
+    }
+    return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [predictions.games, predictions.yesterdayDate, predictions.slateDate]);
 
   const [selectedDate, setSelectedDate] = useState<string>(
-    uniqueDates[0]?.[0] ?? "ALL"
+    predictions.slateDate || scheduleDates[0]?.[0] || "ALL"
   );
   const [selectedTier, setSelectedTier] = useState<string>("ALL");
   const [gameSearch, setGameSearch] = useState<string>("");
@@ -292,10 +774,15 @@ export default function DashboardClient({
   const [rankSort, setRankSort] = useState<RankSortKey>("rank");
   const [rankAsc, setRankAsc] = useState<boolean>(true);
 
+  const dateFilteredGames = useMemo(() => {
+    return predictions.games.filter((g) =>
+      selectedDate === "ALL" ? true : g.date === selectedDate
+    );
+  }, [predictions.games, selectedDate]);
+
   const filteredGames = useMemo(() => {
     const q = gameSearch.trim().toLowerCase();
-    return predictions.games.filter((g) => {
-      if (selectedDate !== "ALL" && g.date !== selectedDate) return false;
+    return dateFilteredGames.filter((g) => {
       if (selectedTier !== "ALL" && g.confidenceTier !== selectedTier) return false;
       if (q) {
         const hay = `${g.awayTeam} ${g.homeTeam} ${g.awayTeamName} ${g.homeTeamName} ${g.awayGoalie.name} ${g.homeGoalie.name}`.toLowerCase();
@@ -303,7 +790,95 @@ export default function DashboardClient({
       }
       return true;
     });
-  }, [predictions.games, selectedDate, selectedTier, gameSearch]);
+  }, [dateFilteredGames, selectedTier, gameSearch]);
+
+  // Compute Suggested Plays dynamically for the selected date using active rules!
+  const suggestedPlaysForDate = useMemo<ComputedSuggestedPlay[]>(() => {
+    const plays: ComputedSuggestedPlay[] = [];
+    for (const g of dateFilteredGames) {
+      if (!g.vegas) continue;
+      const homeFav = g.homeWinProb >= 50;
+
+      // Moneyline candidate
+      if (includeMLPlays) {
+        const mlOdds = homeFav ? g.vegas.homeML : g.vegas.awayML;
+        const vegasProb = homeFav ? g.vegas.homeNoVigProb : g.vegas.awayNoVigProb;
+        if (
+          mlOdds !== null &&
+          g.mlEdge !== null &&
+          g.confidenceScore >= rules.minConfidence &&
+          g.mlEdge >= rules.minEdge &&
+          mlOdds >= rules.minOdds &&
+          mlOdds <= rules.maxOdds
+        ) {
+          plays.push({
+            id: `ml-${g.gameId}`,
+            gameId: g.gameId,
+            date: g.date,
+            matchup: `${g.awayTeam} @ ${g.homeTeam}`,
+            market: "Moneyline",
+            playLabel: `${g.predictedWinner} ML ${formatAmerican(mlOdds)}`,
+            odds: mlOdds,
+            modelProb: g.confidence,
+            vegasProb,
+            edge: g.mlEdge,
+            confidenceScore: g.confidenceScore,
+            grade: g.confidenceGrade,
+            units: g.recommendedUnits,
+            isCompleted: g.isCompleted,
+            result: g.outcome?.mlResult,
+            actualUnits: g.outcome
+              ? g.outcome.mlResult === "HIT"
+                ? calcToWin(g.recommendedUnits, mlOdds)
+                : -g.recommendedUnits
+              : undefined,
+          });
+        }
+      }
+
+      // Over/Under candidate
+      if (includeOUPlays && g.vegas.overUnder !== null) {
+        const pickOver = g.totals.pick === "OVER";
+        const ouOdds = pickOver ? g.vegas.overOdds : g.vegas.underOdds;
+        const vegasProb = pickOver ? g.vegas.overNoVigProb : g.vegas.underNoVigProb;
+        const ouModelProb = pickOver ? g.totals.overProb : g.totals.underProb;
+        if (
+          ouOdds !== null &&
+          g.totals.edge !== null &&
+          g.totals.confidenceScore >= rules.minConfidence &&
+          g.totals.edge >= rules.minEdge &&
+          ouOdds >= rules.minOdds &&
+          ouOdds <= rules.maxOdds
+        ) {
+          plays.push({
+            id: `ou-${g.gameId}`,
+            gameId: g.gameId,
+            date: g.date,
+            matchup: `${g.awayTeam} @ ${g.homeTeam}`,
+            market: "Over/Under",
+            playLabel: `${g.totals.pick} ${g.totals.line} (${formatAmerican(ouOdds)})`,
+            odds: ouOdds,
+            modelProb: ouModelProb,
+            vegasProb,
+            edge: g.totals.edge,
+            confidenceScore: g.totals.confidenceScore,
+            grade: g.totals.grade,
+            units: g.totals.recommendedUnits,
+            isCompleted: g.isCompleted,
+            result: g.outcome?.ouResult,
+            actualUnits: g.outcome
+              ? g.outcome.ouResult === "PUSH"
+                ? 0
+                : g.outcome.ouResult === "HIT"
+                  ? calcToWin(g.totals.recommendedUnits, ouOdds)
+                  : -g.totals.recommendedUnits
+              : undefined,
+          });
+        }
+      }
+    }
+    return plays.sort((a, b) => b.confidenceScore + b.edge * 2 - (a.confidenceScore + a.edge * 2));
+  }, [dateFilteredGames, rules, includeMLPlays, includeOUPlays]);
 
   const categories = useMemo(
     () => Array.from(new Set(featureAnalysis.featureRankings.map((f) => f.category))),
@@ -351,7 +926,6 @@ export default function DashboardClient({
     }
   };
 
-  // Headline metrics
   const ensModel = backtest.models.find((m) => m.id === "ensemble") ?? backtest.models[0];
   const baseModel = backtest.models.find((m) => m.id === "baseline") ?? backtest.models[0];
   const goalieCat = featureAnalysis.categoryAblation.find((c) =>
@@ -375,27 +949,27 @@ export default function DashboardClient({
               <div>
                 <h1 className="brand-title">NHLML Analytics</h1>
                 <div className="brand-sub">
-                  5-Year Walk-Forward Ensemble · 2-Season Individual Starting Goalies ({predictions.season})
+                  5-Yr Walk-Forward Model · 2-Season Starting Goalies · DraftKings Live Odds ({predictions.season})
                 </div>
               </div>
             </div>
 
             <div className="header-meta">
               <div className="header-stat">
+                <span className="header-stat-label">YTD Moneyline</span>
+                <span className="header-stat-val">
+                  {snapshot.moneyline.wins}-{snapshot.moneyline.losses} ({snapshot.moneyline.winPct.toFixed(1)}%)
+                </span>
+              </div>
+              <div className="header-stat">
+                <span className="header-stat-label">YTD Suggested Plays</span>
+                <span className="header-stat-val" style={{ color: snapshot.suggestedPlays.netUnits >= 0 ? "#4ade80" : "#fca5a5" }}>
+                  {snapshot.suggestedPlays.wins}-{snapshot.suggestedPlays.losses} ({formatUnits(snapshot.suggestedPlays.netUnits)})
+                </span>
+              </div>
+              <div className="header-stat">
                 <span className="header-stat-label">5-Yr Walk-Forward LL</span>
                 <span className="header-stat-val">{ensModel.logLoss5yr.toFixed(5)}</span>
-              </div>
-              <div className="header-stat">
-                <span className="header-stat-label">{backtest.currentSeason} Holdout</span>
-                <span className="header-stat-val">
-                  {ensModel.accuracy2026.toFixed(1)}% · {ensModel.auc2026.toFixed(4)} AUC
-                </span>
-              </div>
-              <div className="header-stat">
-                <span className="header-stat-label">Starters Matched</span>
-                <span className="header-stat-val">
-                  {predictions.historicalTeamGamesMatched.toLocaleString()} Team-Games
-                </span>
               </div>
             </div>
           </div>
@@ -407,7 +981,15 @@ export default function DashboardClient({
               className={`tab-btn ${activeTab === "predictions" ? "active" : ""}`}
               onClick={() => setActiveTab("predictions")}
             >
-              Upcoming Slate ({predictions.games.length})
+              Slate &amp; Suggested Plays
+            </button>
+            <button
+              id="tab-snapshot"
+              type="button"
+              className={`tab-btn ${activeTab === "snapshot" ? "active" : ""}`}
+              onClick={() => setActiveTab("snapshot")}
+            >
+              Snapshot (W-L &amp; Units)
             </button>
             <button
               id="tab-backtest"
@@ -423,7 +1005,7 @@ export default function DashboardClient({
               className={`tab-btn ${activeTab === "features" ? "active" : ""}`}
               onClick={() => setActiveTab("features")}
             >
-              Stat Selection &amp; Goalie Impact
+              Stat Selection &amp; Goalies
             </button>
             <button
               id="tab-rankings"
@@ -438,86 +1020,84 @@ export default function DashboardClient({
       </header>
 
       <main className="main-container">
-        {/* ================= TAB 1: UPCOMING SLATE ================= */}
-        {activeTab === "predictions" && (
-          <section>
-            <div className="section-head">
-              <div>
-                <h2 className="section-title">Upcoming NHL Win Probability Slate</h2>
-                <p className="section-desc">
-                  B2B-aware starting goalie projections (strictly current pre-game YTD + last season only) · Updated{" "}
-                  <span className="mono">{predictions.generatedAt.replace("T", " ").replace("Z", " UTC")}</span>
-                </p>
+        {/* Persistent Unit Size ($) Calculator Bar on Slate & Snapshot Tabs */}
+        {(activeTab === "predictions" || activeTab === "snapshot") && (
+          <div className="unit-bar">
+            <div className="unit-bar-left">
+              <span className="unit-label">Your Unit Size (1u):</span>
+              <div className="unit-input-wrap">
+                <span className="unit-dollar">$</span>
+                <input
+                  id="unit-size-input"
+                  type="number"
+                  min={1}
+                  max={100000}
+                  step={5}
+                  className="unit-input"
+                  value={unitSize}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v) && v >= 0) updateUnitSize(v || 1);
+                  }}
+                />
               </div>
-            </div>
-
-            <div className="kpi-grid">
-              <div className="kpi-card">
-                <div className="kpi-label">Upcoming Games</div>
-                <div className="kpi-value">{predictions.games.length}</div>
-                <div className="kpi-sub">Across next {uniqueDates.length} NHL game days</div>
-              </div>
-              <div className="kpi-card">
-                <div className="kpi-label">High Conviction (65%+)</div>
-                <div className="kpi-value">
-                  {predictions.games.filter((g) => g.confidence >= 65).length}
-                </div>
-                <div className="kpi-sub positive">Strongest model edges on the board</div>
-              </div>
-              <div className="kpi-card">
-                <div className="kpi-label">Projected Backups (BKP)</div>
-                <div className="kpi-value">
-                  {predictions.games.reduce(
-                    (acc, g) => acc + (g.homeGoalie.isBackup ? 1 : 0) + (g.awayGoalie.isBackup ? 1 : 0),
-                    0
-                  )}
-                </div>
-                <div className="kpi-sub">Auto-detected from B2B &amp; rest rotations</div>
-              </div>
-              <div className="kpi-card">
-                <div className="kpi-label">Ensemble Blend</div>
-                <div className="kpi-value">
-                  {backtest.ensembleWeights.logregSelected.toFixed(0)}/
-                  {backtest.ensembleWeights.logregAll56.toFixed(0)}/
-                  {backtest.ensembleWeights.lgbmSelected.toFixed(0)}
-                </div>
-                <div className="kpi-sub">Selected-LR · All-56 LR · LightGBM</div>
-              </div>
-            </div>
-
-            {/* Filter Toolbar */}
-            <div className="toolbar">
-              <div className="filter-pills">
-                {uniqueDates.map(([d, cnt]) => (
+              <div className="unit-presets">
+                {[25, 50, 100, 250, 500].map((amt) => (
                   <button
-                    key={d}
+                    key={amt}
                     type="button"
-                    className={`pill-btn ${selectedDate === d ? "active" : ""}`}
-                    onClick={() => setSelectedDate(d)}
+                    className={`unit-preset-btn ${unitSize === amt ? "active" : ""}`}
+                    onClick={() => updateUnitSize(amt)}
                   >
-                    {formatDateShort(d)} ({cnt})
+                    ${amt}
                   </button>
                 ))}
+              </div>
+            </div>
+            <div className="mono" style={{ fontSize: "12px", color: "#475569" }}>
+              Sizing scales automatically by Confidence &amp; Edge: <strong>0.5u ({formatMoney(unitSize * 0.5)})</strong> to{" "}
+              <strong>2.5u ({formatMoney(unitSize * 2.5)})</strong> · Live odds via{" "}
+              <strong>{snapshot.oddsProvider}</strong>
+            </div>
+          </div>
+        )}
+
+        {/* ================= TAB 1: SLATE & SUGGESTED PLAYS ================= */}
+        {activeTab === "predictions" && (
+          <section>
+            {/* 4-Day Schedule Bar: Yesterday (Outcomes) + Today + Tomorrow + 2 Days Ahead */}
+            <div className="toolbar">
+              <div className="filter-pills">
+                {scheduleDates.map(([d, meta]) => {
+                  let prefix = "";
+                  if (meta.isYesterday) {
+                    prefix = `Yesterday (${snapshot.yesterdayRecap.mlWins}-${snapshot.yesterdayRecap.mlLosses} ML) · `;
+                  } else if (meta.isToday) {
+                    prefix = "Today · ";
+                  }
+                  return (
+                    <button
+                      key={d}
+                      id={`date-tab-${d}`}
+                      type="button"
+                      className={`pill-btn ${selectedDate === d ? "active" : ""}`}
+                      onClick={() => setSelectedDate(d)}
+                    >
+                      {prefix}
+                      {formatDateShort(d)} ({meta.count})
+                    </button>
+                  );
+                })}
                 <button
                   type="button"
                   className={`pill-btn ${selectedDate === "ALL" ? "active" : ""}`}
                   onClick={() => setSelectedDate("ALL")}
                 >
-                  All Upcoming ({predictions.games.length})
+                  All 4 Days ({predictions.games.length})
                 </button>
               </div>
 
               <div className="filter-pills">
-                {["ALL", "High Conviction", "Strong", "Lean"].map((tier) => (
-                  <button
-                    key={tier}
-                    type="button"
-                    className={`pill-btn ${selectedTier === tier ? "active" : ""}`}
-                    onClick={() => setSelectedTier(tier)}
-                  >
-                    {tier === "ALL" ? "All Tiers" : tier}
-                  </button>
-                ))}
                 <input
                   id="search-games"
                   type="search"
@@ -529,21 +1109,446 @@ export default function DashboardClient({
               </div>
             </div>
 
+            {/* Suggested Plays Section ABOVE the Games */}
+            <div className="suggested-panel">
+              <div className="suggested-head">
+                <div>
+                  <h2 className="panel-title">
+                    Suggested Plays —{" "}
+                    {selectedDate === "ALL"
+                      ? "All 4 Days"
+                      : selectedDate === predictions.yesterdayDate
+                        ? `Yesterday (${formatDateShort(selectedDate)} · Graded)`
+                        : formatDateShort(selectedDate)}
+                    {" "}({suggestedPlaysForDate.length})
+                  </h2>
+                  <p className="panel-sub">
+                    Filtered automatically by Confidence Rating, Model Edge vs DraftKings, and Odds Range
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="details-btn"
+                  onClick={() => setShowRulesBar(!showRulesBar)}
+                >
+                  {showRulesBar ? "Hide Filter Rules" : "Edit Filter Rules"}
+                </button>
+              </div>
+
+              {showRulesBar && (
+                <div className="rules-bar">
+                  <label className="rule-field">
+                    Min Confidence
+                    <input
+                      id="rule-min-conf"
+                      type="number"
+                      min={35}
+                      max={95}
+                      className="rule-input"
+                      value={rules.minConfidence}
+                      onChange={(e) =>
+                        setRules({ ...rules, minConfidence: Number(e.target.value) || 0 })
+                      }
+                    />
+                  </label>
+                  <label className="rule-field">
+                    Min Edge (%)
+                    <input
+                      id="rule-min-edge"
+                      type="number"
+                      step={0.5}
+                      min={-10}
+                      max={25}
+                      className="rule-input"
+                      value={rules.minEdge}
+                      onChange={(e) =>
+                        setRules({ ...rules, minEdge: Number(e.target.value) || 0 })
+                      }
+                    />
+                  </label>
+                  <label className="rule-field">
+                    Min Odds
+                    <input
+                      id="rule-min-odds"
+                      type="number"
+                      step={10}
+                      className="rule-input"
+                      value={rules.minOdds}
+                      onChange={(e) =>
+                        setRules({ ...rules, minOdds: Number(e.target.value) || -500 })
+                      }
+                    />
+                  </label>
+                  <label className="rule-field">
+                    Max Odds
+                    <input
+                      id="rule-max-odds"
+                      type="number"
+                      step={10}
+                      className="rule-input"
+                      value={rules.maxOdds}
+                      onChange={(e) =>
+                        setRules({ ...rules, maxOdds: Number(e.target.value) || 500 })
+                      }
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className={`pill-btn ${includeMLPlays ? "active" : ""}`}
+                    onClick={() => setIncludeMLPlays(!includeMLPlays)}
+                  >
+                    Moneyline
+                  </button>
+                  <button
+                    type="button"
+                    className={`pill-btn ${includeOUPlays ? "active" : ""}`}
+                    onClick={() => setIncludeOUPlays(!includeOUPlays)}
+                  >
+                    Over/Under
+                  </button>
+                  <button
+                    type="button"
+                    className="unit-preset-btn"
+                    onClick={() => {
+                      setRules(predictions.defaultRules);
+                      setIncludeMLPlays(true);
+                      setIncludeOUPlays(true);
+                    }}
+                  >
+                    Reset Rules
+                  </button>
+                </div>
+              )}
+
+              {suggestedPlaysForDate.length === 0 ? (
+                <div style={{ fontSize: "13px", color: "#64748b", padding: "8px 2px" }}>
+                  No plays on this date meet all active filter rules (Confidence ≥ {rules.minConfidence}, Edge ≥{" "}
+                  {rules.minEdge}%, Odds {formatAmerican(rules.minOdds)} to {formatAmerican(rules.maxOdds)}). Note: Vegas lines typically post 24–36 hours ahead, or you can relax the rules above.
+                </div>
+              ) : (
+                <div className="suggested-grid">
+                  {suggestedPlaysForDate.map((p) => {
+                    const stake = p.units * unitSize;
+                    const toWin = calcToWin(stake, p.odds);
+                    return (
+                      <div key={p.id} className="suggested-card">
+                        <div className="suggested-top">
+                          <span className="suggested-market">{p.market}</span>
+                          <div style={{ display: "flex", gap: "5px", alignItems: "center" }}>
+                            {p.isCompleted && p.result && (
+                              <span
+                                className={
+                                  p.result === "HIT"
+                                    ? "hit-badge"
+                                    : p.result === "MISS"
+                                      ? "miss-badge"
+                                      : "cat-badge"
+                                }
+                              >
+                                {p.result}
+                              </span>
+                            )}
+                            <span className={gradeClass(p.grade)}>
+                              {p.confidenceScore} · {p.grade}
+                            </span>
+                          </div>
+                        </div>
+                        <div>
+                          <div className="suggested-play">{p.playLabel}</div>
+                          <div className="suggested-matchup">
+                            {p.matchup} · Model <strong>{p.modelProb.toFixed(1)}%</strong> vs Vegas{" "}
+                            {p.vegasProb !== null ? `${p.vegasProb.toFixed(1)}%` : "—"}
+                          </div>
+                        </div>
+                        <div className="suggested-metrics">
+                          <span className="edge-badge edge-pos">+{p.edge.toFixed(1)}% Edge</span>
+                          <span className="stake-pill">
+                            {p.units.toFixed(1)}u · {formatMoney(stake)}
+                          </span>
+                          <span style={{ color: "#0d8a55", fontWeight: 600 }}>
+                            {p.isCompleted && p.actualUnits !== undefined
+                              ? formatMoney(p.actualUnits * unitSize, true)
+                              : `Win ${formatMoney(toWin)}`}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Confidence Tier Quick Filter */}
+            <div className="section-head" style={{ marginBottom: "14px" }}>
+              <div>
+                <h2 className="section-title">
+                  {selectedDate === predictions.yesterdayDate
+                    ? `Yesterday's Graded Slate (${formatDateShort(selectedDate)})`
+                    : selectedDate === "ALL"
+                      ? "All 4-Day Games"
+                      : `Game Matchups — ${formatDateShort(selectedDate)}`}
+                </h2>
+                <p className="section-desc">
+                  Click <strong>Details &amp; Splits ▾</strong> on any game card for Last 10 Overall, Last 10 Head-to-Head, and ATS / O/U betting splits.
+                </p>
+              </div>
+              <div className="filter-pills">
+                {["ALL", "High Conviction", "Strong", "Lean"].map((tier) => (
+                  <button
+                    key={tier}
+                    type="button"
+                    className={`pill-btn ${selectedTier === tier ? "active" : ""}`}
+                    onClick={() => setSelectedTier(tier)}
+                  >
+                    {tier === "ALL" ? "All Tiers" : tier}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {filteredGames.length === 0 ? (
               <div className="panel" style={{ textAlign: "center", padding: "36px" }}>
-                <p style={{ color: "#475569" }}>No upcoming games match your current filter.</p>
+                <p style={{ color: "#475569" }}>No games match your current filter.</p>
               </div>
             ) : (
               <div className="games-grid">
                 {filteredGames.map((g) => (
-                  <GameCard key={g.gameId} game={g} />
+                  <GameCard key={g.gameId} game={g} unitSize={unitSize} />
                 ))}
               </div>
             )}
           </section>
         )}
 
-        {/* ================= TAB 2: 5-YEAR BACKTEST ================= */}
+        {/* ================= TAB 2: SNAPSHOT (W-L & UNITS RECORDS) ================= */}
+        {activeTab === "snapshot" && (
+          <section>
+            <div className="section-head">
+              <div>
+                <h2 className="section-title">{snapshot.season} Model Performance Snapshot</h2>
+                <p className="section-desc">
+                  Out-of-sample pre-game picks graded against actual closing {snapshot.oddsProvider} lines · Dollars scaled to your{" "}
+                  <strong className="mono">{formatMoney(unitSize)}/u</strong> unit size
+                </p>
+              </div>
+            </div>
+
+            <div className="kpi-grid">
+              <div className="kpi-card">
+                <div className="kpi-label">Moneyline Record (YTD)</div>
+                <div className="kpi-value">
+                  {snapshot.moneyline.wins}-{snapshot.moneyline.losses}
+                </div>
+                <div className={`kpi-sub ${snapshot.moneyline.netUnits >= 0 ? "positive" : ""}`}>
+                  {snapshot.moneyline.winPct.toFixed(1)}% Win · {formatUnits(snapshot.moneyline.netUnits)} (
+                  {formatMoney(snapshot.moneyline.netUnits * unitSize, true)}) · {snapshot.moneyline.roiPct >= 0 ? "+" : ""}
+                  {snapshot.moneyline.roiPct.toFixed(1)}% ROI
+                </div>
+              </div>
+
+              <div className="kpi-card">
+                <div className="kpi-label">Over / Under Record (YTD)</div>
+                <div className="kpi-value">
+                  {snapshot.overUnder.wins}-{snapshot.overUnder.losses}
+                  {snapshot.overUnder.pushes > 0 ? `-${snapshot.overUnder.pushes}` : ""}
+                </div>
+                <div className={`kpi-sub ${snapshot.overUnder.netUnits >= 0 ? "positive" : ""}`}>
+                  {snapshot.overUnder.winPct.toFixed(1)}% Win · {formatUnits(snapshot.overUnder.netUnits)} (
+                  {formatMoney(snapshot.overUnder.netUnits * unitSize, true)}) · {snapshot.overUnder.roiPct >= 0 ? "+" : ""}
+                  {snapshot.overUnder.roiPct.toFixed(1)}% ROI
+                </div>
+              </div>
+
+              <div className="kpi-card">
+                <div className="kpi-label">Suggested Plays Record (YTD)</div>
+                <div className="kpi-value">
+                  {snapshot.suggestedPlays.wins}-{snapshot.suggestedPlays.losses}
+                  {snapshot.suggestedPlays.pushes > 0 ? `-${snapshot.suggestedPlays.pushes}` : ""}
+                </div>
+                <div className={`kpi-sub ${snapshot.suggestedPlays.netUnits >= 0 ? "positive" : ""}`}>
+                  {snapshot.suggestedPlays.winPct.toFixed(1)}% Win · {formatUnits(snapshot.suggestedPlays.netUnits)} (
+                  {formatMoney(snapshot.suggestedPlays.netUnits * unitSize, true)}) · {snapshot.suggestedPlays.roiPct >= 0 ? "+" : ""}
+                  {snapshot.suggestedPlays.roiPct.toFixed(1)}% ROI
+                </div>
+              </div>
+
+              <div className="kpi-card">
+                <div className="kpi-label">Yesterday ({formatDateShort(snapshot.yesterdayRecap.date)})</div>
+                <div className="kpi-value">
+                  {snapshot.yesterdayRecap.mlWins}-{snapshot.yesterdayRecap.mlLosses} ML
+                </div>
+                <div className="kpi-sub">
+                  O/U {snapshot.yesterdayRecap.ouWins}-{snapshot.yesterdayRecap.ouLosses}
+                  {snapshot.yesterdayRecap.ouPushes > 0 ? `-${snapshot.yesterdayRecap.ouPushes}` : ""} · Suggested{" "}
+                  {snapshot.yesterdayRecap.suggestedWins}-{snapshot.yesterdayRecap.suggestedLosses} (
+                  {formatUnits(snapshot.yesterdayRecap.suggestedNetUnits)})
+                </div>
+              </div>
+            </div>
+
+            <div className="two-col">
+              <div className="panel">
+                <div className="panel-header">
+                  <div>
+                    <h3 className="panel-title">Cumulative Net Units Curve ({snapshot.season} YTD)</h3>
+                    <p className="panel-sub">
+                      Daily cumulative profit across Suggested Plays (weighted by confidence sizing), All Moneyline (1u), and All O/U (1u)
+                    </p>
+                  </div>
+                </div>
+                <CumulativeUnitsChart data={snapshot.cumulativeUnitsCurve} />
+              </div>
+
+              <div className="panel">
+                <div className="panel-header">
+                  <div>
+                    <h3 className="panel-title">Market Breakdown ({snapshot.season} YTD)</h3>
+                    <p className="panel-sub">
+                      Default Suggested Play Rules: Conf ≥ {snapshot.defaultRules.minConfidence}, Edge ≥ +{snapshot.defaultRules.minEdge}%, Odds{" "}
+                      {formatAmerican(snapshot.defaultRules.minOdds)} to {formatAmerican(snapshot.defaultRules.maxOdds)}
+                    </p>
+                  </div>
+                </div>
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Market</th>
+                        <th className="num">Record</th>
+                        <th className="num">Win%</th>
+                        <th className="num">Net Units</th>
+                        <th className="num">P&amp;L (@ ${unitSize}/u)</th>
+                        <th className="num">ROI</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {snapshot.marketBreakdown.map((m) => (
+                        <tr
+                          key={m.market}
+                          className={m.market.startsWith("Suggested") ? "highlight-row" : ""}
+                        >
+                          <td style={{ fontWeight: m.market.startsWith("Suggested") ? 700 : 500 }}>
+                            {m.market}
+                          </td>
+                          <td className="num">
+                            {m.wins}-{m.losses}
+                            {m.pushes > 0 ? `-${m.pushes}` : ""}
+                          </td>
+                          <td className="num">{m.winPct.toFixed(1)}%</td>
+                          <td
+                            className="num"
+                            style={{
+                              color: m.netUnits >= 0 ? "#0d8a55" : "#c81e3a",
+                              fontWeight: 700,
+                            }}
+                          >
+                            {formatUnits(m.netUnits)}
+                          </td>
+                          <td
+                            className="num"
+                            style={{
+                              color: m.netUnits >= 0 ? "#0d8a55" : "#c81e3a",
+                              fontWeight: 600,
+                            }}
+                          >
+                            {formatMoney(m.netUnits * unitSize, true)}
+                          </td>
+                          <td className="num">
+                            {m.roiPct >= 0 ? "+" : ""}
+                            {m.roiPct.toFixed(1)}%
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            {/* Recent Graded Suggested Plays Ledger */}
+            <div className="panel">
+              <div className="panel-header">
+                <div>
+                  <h3 className="panel-title">Recent Graded Suggested Plays Ledger</h3>
+                  <p className="panel-sub">
+                    Last {snapshot.recentSuggestedLedger.length} qualifying plays graded against closing DraftKings odds
+                  </p>
+                </div>
+              </div>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Matchup (Final)</th>
+                      <th>Market</th>
+                      <th>Play</th>
+                      <th className="num">DK Odds</th>
+                      <th className="num">Edge</th>
+                      <th className="num">Conf</th>
+                      <th className="num">Risk</th>
+                      <th>Result</th>
+                      <th className="num">Net P&amp;L</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {snapshot.recentSuggestedLedger.map((r, idx) => (
+                      <tr key={`${r.gameId}-${r.market}-${idx}`}>
+                        <td className="mono" style={{ fontSize: "12px", whiteSpace: "nowrap" }}>
+                          {r.date}
+                        </td>
+                        <td>
+                          <strong>{r.matchup}</strong>{" "}
+                          <span className="mono" style={{ color: "#64748b", fontSize: "12px" }}>
+                            ({r.score})
+                          </span>
+                        </td>
+                        <td>
+                          <span className="cat-badge">{r.market}</span>
+                        </td>
+                        <td style={{ fontWeight: 600 }}>{r.play}</td>
+                        <td className="num">{r.odds}</td>
+                        <td className="num" style={{ color: "#0d8a55", fontWeight: 600 }}>
+                          {r.edge !== null ? `+${r.edge.toFixed(1)}%` : "—"}
+                        </td>
+                        <td className="num">
+                          {r.confidenceScore} ({r.grade})
+                        </td>
+                        <td className="num">
+                          {r.units.toFixed(1)}u ({formatMoney(r.units * unitSize)})
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              r.result === "WIN"
+                                ? "hit-badge"
+                                : r.result === "LOSS"
+                                  ? "miss-badge"
+                                  : "cat-badge"
+                            }
+                          >
+                            {r.result}
+                          </span>
+                        </td>
+                        <td
+                          className="num"
+                          style={{
+                            color: r.netUnits > 0 ? "#0d8a55" : r.netUnits < 0 ? "#c81e3a" : "#64748b",
+                            fontWeight: 700,
+                          }}
+                        >
+                          {formatUnits(r.netUnits)} ({formatMoney(r.netUnits * unitSize, true)})
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* ================= TAB 3: 5-YEAR BACKTEST ================= */}
         {activeTab === "backtest" && (
           <section>
             <div className="section-head">
@@ -551,6 +1556,7 @@ export default function DashboardClient({
                 <h2 className="section-title">5-Year Strict Walk-Forward Backtest</h2>
                 <p className="section-desc">
                   Zero lookahead bias: each season ({backtest.evalSeasons5yr.join(", ")}) is predicted strictly from prior seasons; {backtest.currentSeason} YTD is a pristine out-of-sample holdout.
+                  {backtest.totalsMae5yr ? ` · Totals Model MAE: ${backtest.totalsMae5yr} goals (5-Yr) / ${backtest.totalsMae2026} goals (26–27).` : ""}
                 </p>
               </div>
             </div>
@@ -702,7 +1708,7 @@ export default function DashboardClient({
           </section>
         )}
 
-        {/* ================= TAB 3: STAT SELECTION & GOALIE IMPACT ================= */}
+        {/* ================= TAB 4: STAT SELECTION & GOALIE IMPACT ================= */}
         {activeTab === "features" && (
           <section>
             <div className="section-head">
@@ -790,7 +1796,6 @@ export default function DashboardClient({
               </div>
             </div>
 
-            {/* All 56 Features Table */}
             <div className="panel">
               <div className="panel-header">
                 <div>
@@ -906,14 +1911,14 @@ export default function DashboardClient({
           </section>
         )}
 
-        {/* ================= TAB 4: POWER RANKINGS & LOG ================= */}
+        {/* ================= TAB 5: POWER RANKINGS & LOG ================= */}
         {activeTab === "rankings" && (
           <section>
             <div className="section-head">
               <div>
                 <h2 className="section-title">32-Team Power Rankings &amp; Recent Game Log</h2>
                 <p className="section-desc">
-                  Composite NHLML ratings blending Elo, 5-on-5 Expected Goals, High-Danger Share, and #1 Starting Goalie 2-Season GSAx/60.
+                  Composite NHLML ratings with Home/Road records, ATS &amp; O/U betting splits, 5v5 xG%, and #1 Starting Goalie 2-Season GSAx/60.
                 </p>
               </div>
             </div>
@@ -946,7 +1951,8 @@ export default function DashboardClient({
                         # {rankSort === "rank" ? (rankAsc ? "▲" : "▼") : ""}
                       </th>
                       <th>Team</th>
-                      <th>Record (L10)</th>
+                      <th>Record (Home / Road / L10)</th>
+                      <th className="num">ATS · O/U</th>
                       <th className="num sortable" onClick={() => handleSort("points")}>
                         PTS {rankSort === "points" ? (rankAsc ? "▲" : "▼") : ""}
                       </th>
@@ -955,12 +1961,6 @@ export default function DashboardClient({
                       </th>
                       <th className="num sortable" onClick={() => handleSort("xgPct5v5")}>
                         5v5 xG% {rankSort === "xgPct5v5" ? (rankAsc ? "▲" : "▼") : ""}
-                      </th>
-                      <th className="num sortable" onClick={() => handleSort("corsiPct5v5")}>
-                        Corsi% {rankSort === "corsiPct5v5" ? (rankAsc ? "▲" : "▼") : ""}
-                      </th>
-                      <th className="num sortable" onClick={() => handleSort("hdXgPct")}>
-                        HD xG% {rankSort === "hdXgPct" ? (rankAsc ? "▲" : "▼") : ""}
                       </th>
                       <th>#1 Starting Goalie (2-Yr)</th>
                       <th className="num sortable" onClick={() => handleSort("goalieGsax")}>
@@ -983,9 +1983,15 @@ export default function DashboardClient({
                             </div>
                           </div>
                         </td>
-                        <td className="mono" style={{ fontSize: "12px" }}>
-                          {t.record}{" "}
-                          <span style={{ color: "#64748b" }}>({t.l10})</span>
+                        <td className="mono" style={{ fontSize: "11.5px" }}>
+                          <strong>{t.record}</strong>
+                          <div style={{ color: "#64748b", fontSize: "10.5px" }}>
+                            H {t.homeRecord || "—"} · A {t.roadRecord || "—"} · L10 {t.l10}
+                          </div>
+                        </td>
+                        <td className="num" style={{ fontSize: "11.5px" }}>
+                          <div>ATS {t.atsOverall || "—"}</div>
+                          <div style={{ color: "#64748b", fontSize: "10.5px" }}>O/U {t.ouOverall || "—"}</div>
                         </td>
                         <td className="num" style={{ fontWeight: 600 }}>
                           {t.points}
@@ -999,8 +2005,6 @@ export default function DashboardClient({
                         >
                           {t.xgPct5v5.toFixed(1)}%
                         </td>
-                        <td className="num">{t.corsiPct5v5.toFixed(1)}%</td>
-                        <td className="num">{t.hdXgPct.toFixed(1)}%</td>
                         <td>
                           <div className="goalie-cell">
                             <img
@@ -1037,7 +2041,6 @@ export default function DashboardClient({
               </div>
             </div>
 
-            {/* Recent Completed Games Prediction Log */}
             <div className="panel">
               <div className="panel-header">
                 <div>
