@@ -515,7 +515,9 @@ export function CumulativeUnitsChart({ data }: { data: CumulativeUnitsPoint[] })
         <path d={makePath((d) => d.suggestedUnits)} fill="none" stroke="#0d8a55" strokeWidth="2.8" />
 
         {data.map((d, i) => {
-          if (i !== 0 && i !== data.length - 1 && i % labelStep !== 0) return null;
+          const isLast = i === data.length - 1;
+          const isStep = i === 0 || (i % labelStep === 0 && i < data.length - Math.ceil(labelStep * 0.65));
+          if (!isLast && !isStep) return null;
           return (
             <text
               key={d.date}
