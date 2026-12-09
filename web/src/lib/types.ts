@@ -499,3 +499,167 @@ export interface PowerRankingsPayload {
   teams: PowerRankingTeam[];
   recentGamesLog: RecentGameLogRow[];
 }
+
+export type PropMarketKey =
+  | "sog"
+  | "points"
+  | "goals"
+  | "assists"
+  | "blocks"
+  | "hits"
+  | "pim"
+  | "toi"
+  | "sog_bs"
+  | "p_pim"
+  | "saves";
+
+export interface PropHitBucket {
+  hit: number;
+  total: number;
+  pct: number | null;
+  avg: number | null;
+}
+
+export interface PropBookLine {
+  line: number;
+  overOdds: number | null;
+  underOdds: number | null;
+  openOverOdds: number | null;
+  isPrimary: boolean;
+}
+
+export interface CompactPlayerLog {
+  d: string;   // gameDate YYYY-MM-DD
+  o: string;   // opponentTeamAbbrev
+  h: 0 | 1;    // 1 = Home, 0 = Away
+  g: number;   // goals
+  a: number;   // assists
+  p: number;   // points
+  s: number;   // shots on goal (or shotsAgainst for goalies)
+  b: number;   // blocked shots
+  hi: number;  // hits
+  pm: number;  // penalty minutes
+  t: number;   // time on ice (minutes)
+  sv?: number; // goalie saves
+  ga?: number; // goalie goals against
+}
+
+export interface PlayerMarketRate {
+  mu: number;
+  varRatio: number;
+  std: number;
+  defRank: number;
+}
+
+export interface PropPlayerProfile {
+  key: string;
+  playerId: number;
+  name: string;
+  team: string;
+  opponent: string;
+  isHome: boolean;
+  position: "C" | "LW" | "RW" | "D" | "G";
+  headshot: string;
+  gameId: number;
+  date: string;
+  startTimeUTC: string;
+  matchup: string;
+  gp: number;
+  avgToi: number;
+  injuryStatus: string;
+  oppOverallDefRank: number;
+  logs: CompactPlayerLog[];
+  h2hLogs: CompactPlayerLog[];
+  rates: Record<string, PlayerMarketRate>;
+  bookLines: Record<string, PropBookLine[]>;
+}
+
+export interface PlayerPropRow {
+  id: string;
+  playerKey: string;
+  playerId: number;
+  name: string;
+  headshot: string;
+  team: string;
+  opponent: string;
+  isHome: boolean;
+  position: "C" | "LW" | "RW" | "D" | "G";
+  gameId: number;
+  date: string;
+  matchup: string;
+  market: PropMarketKey;
+  marketLabel: string;
+  marketShort: string;
+  line: number;
+  oppDefRank: number;
+  oppOverallDefRank: number;
+  overChance: number;
+  underChance: number;
+  overOdds: number | null;
+  underOdds: number | null;
+  openOverOdds: number | null;
+  fairOverOdds: number;
+  fairUnderOdds: number;
+  overEdge: number | null;
+  underEdge: number | null;
+  hasBookOdds: boolean;
+  projected: number;
+  l5: PropHitBucket;
+  l10: PropHitBucket;
+  l20: PropHitBucket;
+  h2h: PropHitBucket;
+  szn: PropHitBucket;
+}
+
+export interface DefVsPosStat {
+  avg: number;
+  rank: number;
+  leagueAvg: number;
+  leagueMin: number;
+  leagueMax: number;
+}
+
+export interface TeamDefenseVsPos {
+  team: string;
+  gamesPlayed: number;
+  overallRank: number;
+  positions: Record<string, Record<string, DefVsPosStat>>;
+}
+
+export interface PropInjuryItem {
+  name: string;
+  position: string;
+  status: string;
+  comment: string;
+  team: string;
+}
+
+export interface PropSlateGame {
+  gameId: number;
+  date: string;
+  startTimeUTC: string;
+  awayTeam: string;
+  homeTeam: string;
+  awayLogo: string;
+  homeLogo: string;
+  matchup: string;
+  awayGoalie: GoalieSnapshot | null;
+  homeGoalie: GoalieSnapshot | null;
+  injuries: {
+    away: PropInjuryItem[];
+    home: PropInjuryItem[];
+  };
+}
+
+export interface PlayerPropsPayload {
+  generatedAt: string;
+  season: string;
+  dates: string[];
+  totalProps: number;
+  totalWithBookOdds: number;
+  games: PropSlateGame[];
+  defenseVsPos: Record<string, TeamDefenseVsPos>;
+  players: Record<string, PropPlayerProfile>;
+  props: PlayerPropRow[];
+}
+

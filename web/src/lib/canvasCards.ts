@@ -5,7 +5,7 @@ export interface TrackedPlay {
   gameId: number;
   date: string;
   matchup: string;
-  market: "Moneyline" | "Over/Under" | "Spread" | "BTTS 2+";
+  market: "Moneyline" | "Over/Under" | "Spread" | "BTTS 2+" | "Player Prop";
   sideLabel: string;
   odds: number | null;
   modelProb: number | null;

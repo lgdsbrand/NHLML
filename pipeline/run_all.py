@@ -21,6 +21,7 @@ if str(PIPELINE_DIR) not in sys.path:
 from backtest_and_select import run_feature_selection_and_analysis
 from features import build_matchup_dataset
 from fetch_data import fetch_all
+from player_props import generate_player_props
 from predict_today import generate_live_predictions_and_rankings
 
 
@@ -37,6 +38,7 @@ def main() -> None:
     df, live_context = build_matchup_dataset()
     analysis_out = run_feature_selection_and_analysis(df)
     generate_live_predictions_and_rankings(df, live_context, analysis_out)
+    generate_player_props(force_fetch=args.force_fetch)
 
     elapsed = time.time() - t0
     print(f"\n=== NHLML full pipeline completed cleanly in {elapsed:.1f}s ===")

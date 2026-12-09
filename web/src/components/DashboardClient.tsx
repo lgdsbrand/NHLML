@@ -11,6 +11,7 @@ import {
   SelectionCurveChart,
 } from "./Charts";
 import { DailySnapshotModal, MyPlaysModal } from "./PlayTrackerAndSnapshot";
+import PlayerPropsTab from "./PlayerPropsTab";
 import type { TrackedPlay } from "@/lib/canvasCards";
 import type {
   BacktestPayload,
@@ -26,7 +27,7 @@ import type {
   TeamLast10Game,
 } from "@/lib/types";
 
-type TabId = "predictions" | "snapshot" | "backtest" | "features" | "rankings";
+type TabId = "predictions" | "props" | "snapshot" | "backtest" | "features" | "rankings";
 type DetailsSubTab = "h2h" | "away10" | "home10" | "btts_splits";
 type RankSortKey =
   | "rank"
@@ -1353,6 +1354,14 @@ export default function DashboardClient({
               Slate &amp; Suggested Plays
             </button>
             <button
+              id="tab-props"
+              type="button"
+              className={`tab-btn ${activeTab === "props" ? "active" : ""}`}
+              onClick={() => setActiveTab("props")}
+            >
+              Player Props
+            </button>
+            <button
               id="tab-snapshot"
               type="button"
               className={`tab-btn ${activeTab === "snapshot" ? "active" : ""}`}
@@ -1389,6 +1398,16 @@ export default function DashboardClient({
       </header>
 
       <main className="main-container">
+        {/* ================= TAB: PLAYER PROPS & DEFENSE VS POS ================= */}
+        {activeTab === "props" && (
+          <PlayerPropsTab
+            isTracked={(id) => trackedIds.has(id)}
+            onToggleTrack={handleTogglePlay}
+            trackedCount={trackedPlays.length}
+            onOpenMyPlays={() => setPlaysModalOpen(true)}
+          />
+        )}
+
         {/* ================= TAB 1: SLATE & SUGGESTED PLAYS ================= */}
         {activeTab === "predictions" && (
           <section>
