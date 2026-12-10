@@ -1,23 +1,66 @@
 import type { PredictedGame } from "./types";
 
+export type SinglePlayMarket =
+  | "Moneyline"
+  | "Over/Under"
+  | "Spread"
+  | "BTTS 2+"
+  | "Player Prop";
+
+export interface ParlayLeg {
+  id: string;
+  gameId: number;
+  date: string;
+  matchup: string;
+  market: SinglePlayMarket;
+  sideLabel: string;
+  odds: number | null;
+  modelProb: number | null;
+}
+
 export interface TrackedPlay {
   id: string;
   gameId: number;
   date: string;
   matchup: string;
-  market: "Moneyline" | "Over/Under" | "Spread" | "BTTS 2+" | "Player Prop";
+  market: SinglePlayMarket | "Parlay";
   sideLabel: string;
   odds: number | null;
   modelProb: number | null;
   units: number;
   status: "PENDING" | "WIN" | "LOSS" | "PUSH";
   addedAt: string;
+  legs?: ParlayLeg[];
 }
 
 export interface SnapshotCardOptions {
   showOdds: boolean;
   showSuggestedFooter: boolean;
   aspect: "post" | "story";
+}
+
+export function americanToDecimal(odds: number | null | undefined): number {
+  const o = odds && odds !== 0 ? odds : -110;
+  return o > 0 ? 1 + o / 100 : 1 + 100 / Math.abs(o);
+}
+
+export function decimalToAmerican(dec: number): number {
+  if (!Number.isFinite(dec) || dec <= 1.005) return -10000;
+  if (dec >= 2.0) return Math.round((dec - 1) * 100);
+  return -Math.round(100 / (dec - 1));
+}
+
+export function calcParlayOdds(legs: ParlayLeg[]): number | null {
+  if (legs.length === 0) return null;
+  const combinedDec = legs.reduce((acc, leg) => acc * americanToDecimal(leg.odds), 1);
+  return decimalToAmerican(combinedDec);
+}
+
+export function calcParlayModelProb(legs: ParlayLeg[]): number | null {
+  if (legs.length === 0) return null;
+  if (legs.some((l) => l.modelProb === null || l.modelProb === undefined)) return null;
+  const combined = legs.reduce((acc, leg) => acc * ((leg.modelProb ?? 50) / 100), 1);
+  return Math.round(combined * 1000) / 10;
 }
 
 function fmtOdds(odds: number | null | undefined): string {
@@ -333,11 +376,20 @@ export function renderMyPlaysCanvas(
   const W = 1080;
   const padX = 56;
   const innerW = W - padX * 2;
-  const rowH = 74;
+  const baseRowH = 74;
+  const legLineH = 22;
   const rowGap = 10;
   const headerH = 148;
   const footerH = 112;
-  const H = Math.max(540, headerH + Math.max(plays.length, 1) * (rowH + rowGap) + footerH + 30);
+
+  const getRowH = (p: TrackedPlay) =>
+    p.legs && p.legs.length > 0 ? baseRowH + p.legs.length * legLineH + 10 : baseRowH;
+
+  const totalRowsH =
+    plays.length > 0
+      ? plays.reduce((sum, p) => sum + getRowH(p) + rowGap, 0)
+      : baseRowH + rowGap;
+  const H = Math.max(540, headerH + totalRowsH + footerH + 30);
 
   const canvas = document.createElement("canvas");
   canvas.width = W * dpr;
@@ -379,13 +431,18 @@ export function renderMyPlaysCanvas(
   let totalPotentialWinU = 0;
 
   for (const p of plays) {
+    const rowH = getRowH(p);
     totalRiskU += p.units;
     totalPotentialWinU += calcWinProfit(p.units, p.odds);
 
     drawRoundedRect(ctx, padX, curY, innerW, rowH, 10);
-    ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+    ctx.fillStyle = p.legs?.length
+      ? "rgba(56, 189, 248, 0.09)"
+      : "rgba(255, 255, 255, 0.06)";
     ctx.fill();
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+    ctx.strokeStyle = p.legs?.length
+      ? "rgba(56, 189, 248, 0.32)"
+      : "rgba(148, 163, 184, 0.16)";
     ctx.lineWidth = 1;
     ctx.stroke();
 
@@ -393,11 +450,24 @@ export function renderMyPlaysCanvas(
     ctx.textAlign = "left";
     ctx.fillStyle = "#7dd3fc";
     ctx.font = "700 11.5px ui-monospace, monospace";
-    ctx.fillText(`${p.market.toUpperCase()} · ${p.matchup} (${p.date})`, padX + 18, curY + 26);
+    const metaHeader = p.legs?.length
+      ? `${p.legs.length}-LEG PARLAY · ${p.matchup} (${p.date})`
+      : `${p.market.toUpperCase()} · ${p.matchup} (${p.date})`;
+    ctx.fillText(metaHeader, padX + 18, curY + 26);
 
     ctx.fillStyle = "#ffffff";
     ctx.font = "800 21px system-ui, -apple-system, sans-serif";
     ctx.fillText(`${p.sideLabel}  (${fmtOdds(p.odds)})`, padX + 18, curY + 55);
+
+    if (p.legs && p.legs.length > 0) {
+      ctx.font = "500 13.5px ui-monospace, SFMono-Regular, monospace";
+      ctx.fillStyle = "#cbd5e1";
+      p.legs.forEach((leg, lIdx) => {
+        const legY = curY + baseRowH + 4 + lIdx * legLineH;
+        const legTxt = `• ${leg.sideLabel} (${fmtOdds(leg.odds)}) — ${leg.matchup}`;
+        ctx.fillText(legTxt, padX + 26, legY);
+      });
+    }
 
     // Right: Stake + Status
     ctx.textAlign = "right";
@@ -466,7 +536,15 @@ export function formatPlaysShareText(plays: TrackedPlay[], unitSize: number | nu
         ? `${p.units.toFixed(1)}u ($${Math.round(p.units * unitSize)})`
         : `${p.units.toFixed(1)}u`;
     const statusTag = p.status !== "PENDING" ? ` [${p.status}]` : "";
-    lines.push(`• ${p.sideLabel} (${fmtOdds(p.odds)}) — ${p.matchup} | ${stake}${statusTag}`);
+    if (p.legs && p.legs.length > 0) {
+      lines.push(`• ${p.sideLabel} (${fmtOdds(p.odds)}) | ${stake}${statusTag}`);
+      p.legs.forEach((leg, i) => {
+        const prefix = i === p.legs!.length - 1 ? "   └─" : "   ├─";
+        lines.push(`${prefix} ${leg.sideLabel} (${fmtOdds(leg.odds)}) · ${leg.matchup}`);
+      });
+    } else {
+      lines.push(`• ${p.sideLabel} (${fmtOdds(p.odds)}) — ${p.matchup} | ${stake}${statusTag}`);
+    }
   }
   lines.push(
     unitSize !== null

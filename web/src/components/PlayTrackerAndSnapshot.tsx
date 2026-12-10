@@ -2,10 +2,13 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import {
+  calcParlayModelProb,
+  calcParlayOdds,
   formatDailySnapshotText,
   formatPlaysShareText,
   renderDailySnapshotCanvas,
   renderMyPlaysCanvas,
+  type ParlayLeg,
   type SnapshotCardOptions,
   type TrackedPlay,
 } from "@/lib/canvasCards";
@@ -261,6 +264,7 @@ export function MyPlaysModal({
   onCycleStatus,
   onRemove,
   onClearAll,
+  onStartParlayBuilder,
 }: {
   open: boolean;
   onClose: () => void;
@@ -270,6 +274,7 @@ export function MyPlaysModal({
   onCycleStatus: (id: string) => void;
   onRemove: (id: string) => void;
   onClearAll: () => void;
+  onStartParlayBuilder?: () => void;
 }) {
   const [feedback, setFeedback] = useState<string>("");
 
@@ -310,17 +315,31 @@ export function MyPlaysModal({
           <div>
             <h2 className="panel-title">My Tracked Plays ({plays.length})</h2>
             <p className="panel-sub">
-              Click any + button on a game card to add plays · Tap status badges to grade W / L / P
+              Click any + button to add straight plays, or use Parlay Builder to combine legs · Tap status badges to grade W / L / P
             </p>
           </div>
-          <button
-            id="close-plays-modal"
-            type="button"
-            className="modal-close-btn"
-            onClick={onClose}
-          >
-            ✕
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            {onStartParlayBuilder && (
+              <button
+                type="button"
+                className="parlay-launch-btn"
+                onClick={() => {
+                  onClose();
+                  onStartParlayBuilder();
+                }}
+              >
+                + Parlay Builder
+              </button>
+            )}
+            <button
+              id="close-plays-modal"
+              type="button"
+              className="modal-close-btn"
+              onClick={onClose}
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         {/* Summary Strip */}
@@ -351,17 +370,23 @@ export function MyPlaysModal({
 
         {plays.length === 0 ? (
           <div style={{ textAlign: "center", padding: "32px 16px", color: "#64748b", fontSize: "13px" }}>
-            Your slip is empty. Click any <strong>+</strong> button on Moneyline, Spread, Over/Under, Suggested Plays, or BTTS 2+ to start tracking your plays.
+            Your slip is empty. Click any <strong>+</strong> button on Moneyline, Spread, Over/Under, BTTS 2+, or Player Props — or open <strong>Parlay Builder</strong> to combine multiple legs.
           </div>
         ) : (
           <div className="plays-list-scroll">
             {plays.map((p) => {
               const winU = calcWinProfit(p.units, p.odds);
+              const isParlay = Boolean(p.legs && p.legs.length > 0);
               return (
-                <div key={p.id} className="tracked-play-row">
+                <div
+                  key={p.id}
+                  className={`tracked-play-row ${isParlay ? "is-parlay-row" : ""}`}
+                >
                   <div className="tracked-play-main">
                     <div className="tracked-play-top">
-                      <span className="cat-badge">{p.market}</span>
+                      <span className={`cat-badge ${isParlay ? "parlay-cat-badge" : ""}`}>
+                        {isParlay ? `${p.legs!.length}-LEG PARLAY` : p.market}
+                      </span>
                       <span className="mono" style={{ fontSize: "11px", color: "#64748b" }}>
                         {p.matchup} · {p.date}
                       </span>
@@ -371,7 +396,26 @@ export function MyPlaysModal({
                       <span className="mono" style={{ color: "#0f52ba" }}>
                         ({fmtOdds(p.odds)})
                       </span>
+                      {p.modelProb !== null && (
+                        <span className="parlay-prob-mini">
+                          {" "}· Model {p.modelProb.toFixed(1)}%
+                        </span>
+                      )}
                     </div>
+                    {isParlay && p.legs && (
+                      <ul className="tracked-parlay-legs">
+                        {p.legs.map((leg) => (
+                          <li key={leg.id}>
+                            <span className="tpl-mkt">{leg.market}</span>
+                            <strong>{leg.sideLabel}</strong>
+                            <span className="mono" style={{ color: "#0f52ba" }}>
+                              ({fmtOdds(leg.odds)})
+                            </span>
+                            <span className="tpl-matchup">· {leg.matchup}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
 
                   <div className="tracked-play-controls">
@@ -502,3 +546,245 @@ export function MyPlaysModal({
     </div>
   );
 }
+
+/* ============================================================================
+   Floating Parlay Builder Tray
+   ============================================================================ */
+export function ParlayBuilderTray({
+  active,
+  legs,
+  unitSize,
+  onRemoveLeg,
+  onClearLegs,
+  onClose,
+  onSaveParlay,
+}: {
+  active: boolean;
+  legs: ParlayLeg[];
+  unitSize: number | null;
+  onRemoveLeg: (legId: string) => void;
+  onClearLegs: () => void;
+  onClose: () => void;
+  onSaveParlay: (params: {
+    title: string;
+    odds: number | null;
+    units: number;
+    modelProb: number | null;
+  }) => void;
+}) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [unitsStr, setUnitsStr] = useState("1");
+  const [customOddsStr, setCustomOddsStr] = useState("");
+  const [customTitle, setCustomTitle] = useState("");
+
+  if (!active) return null;
+
+  const autoOdds = calcParlayOdds(legs);
+  const parsedCustom = customOddsStr.trim() !== "" ? Number(customOddsStr.replace("+", "")) : null;
+  const effectiveOdds =
+    parsedCustom !== null && Number.isFinite(parsedCustom) && parsedCustom !== 0
+      ? Math.round(parsedCustom)
+      : autoOdds;
+
+  const unitsNum = Math.max(0.25, Number(unitsStr) || 1);
+  const winU = legs.length >= 2 ? calcWinProfit(unitsNum, effectiveOdds) : 0;
+  const modelProb = calcParlayModelProb(legs);
+
+  // Detect Same-Game Parlay (2+ legs from the same gameId)
+  const gameCounts = new Map<number, number>();
+  for (const l of legs) {
+    gameCounts.set(l.gameId, (gameCounts.get(l.gameId) || 0) + 1);
+  }
+  const hasSgp = Array.from(gameCounts.values()).some((c) => c >= 2);
+  const uniqueGames = Array.from(new Set(legs.map((l) => l.matchup)));
+  const defaultTitle =
+    hasSgp && uniqueGames.length === 1
+      ? `${legs.length}-Leg SGP (${uniqueGames[0]})`
+      : `${legs.length}-Leg Parlay`;
+
+  const handleSave = () => {
+    if (legs.length < 2) return;
+    onSaveParlay({
+      title: customTitle.trim() || defaultTitle,
+      odds: effectiveOdds,
+      units: unitsNum,
+      modelProb,
+    });
+    setCustomOddsStr("");
+    setCustomTitle("");
+    setUnitsStr("1");
+  };
+
+  return (
+    <aside
+      id="parlay-builder-tray"
+      className={`parlay-tray ${collapsed ? "collapsed" : ""}`}
+      aria-label="Parlay Builder"
+    >
+      <div className="parlay-tray-head" onClick={() => setCollapsed((c) => !c)}>
+        <div className="parlay-tray-head-left">
+          <span className="parlay-live-dot" />
+          <strong>Parlay Builder</strong>
+          <span className="parlay-leg-count-pill">
+            {legs.length} {legs.length === 1 ? "Leg" : "Legs"}
+          </span>
+          {legs.length >= 2 && (
+            <span className="parlay-head-odds mono">{fmtOdds(effectiveOdds)}</span>
+          )}
+        </div>
+        <div className="parlay-tray-head-right" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            className="parlay-icon-btn"
+            onClick={() => setCollapsed((c) => !c)}
+            title={collapsed ? "Expand Parlay Builder" : "Minimize Parlay Builder"}
+          >
+            {collapsed ? "▲" : "▼"}
+          </button>
+          <button
+            id="btn-exit-parlay-builder"
+            type="button"
+            className="parlay-icon-btn"
+            onClick={onClose}
+            title="Exit Parlay Builder"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+
+      {!collapsed && (
+        <div className="parlay-tray-body">
+          {legs.length === 0 ? (
+            <div className="parlay-empty-hint">
+              <strong>Parlay Mode Active:</strong> Click any <strong>+</strong> button on{" "}
+              <em>Moneyline, Spread, O/U, BTTS 2+, or Player Props</em> (even across tabs!) to stack legs into one play.
+            </div>
+          ) : (
+            <>
+              <div className="parlay-legs-list">
+                {legs.map((leg, idx) => (
+                  <div key={leg.id} className="parlay-leg-item">
+                    <span className="parlay-leg-num">{idx + 1}</span>
+                    <div className="parlay-leg-info">
+                      <div className="parlay-leg-top">
+                        <span className="parlay-leg-mkt">{leg.market}</span>
+                        <span className="parlay-leg-matchup">{leg.matchup}</span>
+                      </div>
+                      <div className="parlay-leg-side">
+                        <strong>{leg.sideLabel}</strong>{" "}
+                        <span className="mono" style={{ color: "#0057b8" }}>
+                          ({fmtOdds(leg.odds)})
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="parlay-leg-remove"
+                      onClick={() => onRemoveLeg(leg.id)}
+                      aria-label={`Remove leg ${leg.sideLabel}`}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {hasSgp && (
+                <div className="parlay-sgp-note">
+                  Same-Game Parlay legs detected — enter your sportsbook&apos;s exact SGP odds below if correlated.
+                </div>
+              )}
+
+              <div className="parlay-controls-grid">
+                <label className="parlay-field">
+                  <span>Parlay Odds</span>
+                  <input
+                    id="parlay-custom-odds-input"
+                    type="text"
+                    placeholder={fmtOdds(autoOdds)}
+                    value={customOddsStr}
+                    onChange={(e) => setCustomOddsStr(e.target.value)}
+                  />
+                </label>
+                <label className="parlay-field">
+                  <span>Units</span>
+                  <input
+                    id="parlay-units-input"
+                    type="number"
+                    min={0.25}
+                    max={25}
+                    step={0.5}
+                    value={unitsStr}
+                    onChange={(e) => setUnitsStr(e.target.value)}
+                  />
+                </label>
+                <label className="parlay-field parlay-field-name">
+                  <span>Label (optional)</span>
+                  <input
+                    type="text"
+                    placeholder={defaultTitle}
+                    value={customTitle}
+                    onChange={(e) => setCustomTitle(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              <div className="parlay-payout-bar">
+                <div>
+                  <span className="parlay-payout-lbl">Combined Odds</span>
+                  <strong className="mono" style={{ color: "#0057b8", fontSize: "15px" }}>
+                    {legs.length >= 2 ? fmtOdds(effectiveOdds) : "Add 1+ more leg"}
+                  </strong>
+                </div>
+                {modelProb !== null && legs.length >= 2 && (
+                  <div>
+                    <span className="parlay-payout-lbl">Model Prob</span>
+                    <strong className="mono" style={{ fontSize: "13.5px" }}>
+                      {modelProb.toFixed(1)}%
+                    </strong>
+                  </div>
+                )}
+                <div style={{ textAlign: "right" }}>
+                  <span className="parlay-payout-lbl">Est. To Win</span>
+                  <strong className="mono" style={{ color: "#0d8a55", fontSize: "14.5px" }}>
+                    {legs.length >= 2
+                      ? unitSize !== null
+                        ? `+${winU.toFixed(2)}u (+$${Math.round(winU * unitSize).toLocaleString()})`
+                        : `+${winU.toFixed(2)}u`
+                      : "—"}
+                  </strong>
+                </div>
+              </div>
+            </>
+          )}
+
+          <div className="parlay-tray-actions">
+            <button
+              id="btn-save-parlay-to-plays"
+              type="button"
+              className="action-btn-primary"
+              style={{ flex: 1 }}
+              disabled={legs.length < 2}
+              onClick={handleSave}
+            >
+              {legs.length < 2
+                ? `Add ${2 - legs.length} More ${2 - legs.length === 1 ? "Leg" : "Legs"}`
+                : `Add ${legs.length}-Leg Parlay to My Plays`}
+            </button>
+            {legs.length > 0 && (
+              <button
+                type="button"
+                className="action-btn-secondary"
+                onClick={onClearLegs}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+}
+

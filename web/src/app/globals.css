@@ -4313,3 +4313,370 @@ table.data-table tbody tr.highlight-row {
   }
 }
 
+/* ============================================================================
+   PARLAY BUILDER BUTTON, FLOATING TRAY & MY PLAYS PARLAY LEGS
+   ============================================================================ */
+
+.parlay-launch-btn {
+  appearance: none;
+  border: 1.5px solid #0057b8;
+  background: #eff6ff;
+  color: #004699;
+  border-radius: 8px;
+  padding: 7px 13px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.parlay-launch-btn:hover {
+  background: #dbeafe;
+  border-color: #004699;
+}
+
+.parlay-launch-btn.active {
+  background: #0057b8;
+  color: #ffffff;
+  border-color: #0057b8;
+  box-shadow: 0 0 0 3px rgba(0, 87, 184, 0.22);
+}
+
+.parlay-btn-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+.parlay-launch-btn:not(.active) .parlay-btn-badge {
+  background: #0057b8;
+  color: #ffffff;
+}
+
+/* Parlay rows inside My Plays Modal */
+.tracked-play-row.is-parlay-row {
+  background: #f8fbff;
+  border-color: #bfdbfe;
+  align-items: flex-start;
+}
+
+.cat-badge.parlay-cat-badge {
+  background: #0b192c;
+  color: #7dd3fc;
+}
+
+.parlay-prob-mini {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.tracked-parlay-legs {
+  list-style: none;
+  margin: 7px 0 0;
+  padding: 7px 0 0;
+  border-top: 1px dashed #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tracked-parlay-legs li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.tpl-mkt {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  background: #e2e8f0;
+  color: #334155;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.tpl-matchup {
+  font-size: 11px;
+  color: #64748b;
+}
+
+/* Floating Parlay Builder Tray */
+.parlay-tray {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  width: min(410px, calc(100vw - 24px));
+  background: #ffffff;
+  border: 1.5px solid #0057b8;
+  border-radius: 13px;
+  box-shadow: 0 20px 50px rgba(11, 25, 44, 0.28);
+  z-index: 60;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.parlay-tray-head {
+  background: #0b192c;
+  color: #ffffff;
+  padding: 11px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.parlay-tray-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.parlay-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.25);
+}
+
+.parlay-leg-count-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #e2e8f0;
+}
+
+.parlay-head-odds {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #7dd3fc;
+}
+
+.parlay-tray-head-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.parlay-icon-btn {
+  appearance: none;
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.parlay-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.parlay-tray-body {
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.parlay-empty-hint {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #334155;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.parlay-legs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.parlay-leg-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  background: #f8fafc;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+}
+
+.parlay-leg-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #0b192c;
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.parlay-leg-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.parlay-leg-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.parlay-leg-mkt {
+  font-family: var(--font-mono);
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #0057b8;
+}
+
+.parlay-leg-side {
+  font-size: 12.5px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.parlay-leg-remove {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 5px;
+}
+
+.parlay-leg-remove:hover {
+  color: #b91c1c;
+}
+
+.parlay-sgp-note {
+  font-size: 11px;
+  color: #92400e;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  padding: 6px 9px;
+}
+
+.parlay-controls-grid {
+  display: grid;
+  grid-template-columns: 1fr 0.75fr 1.35fr;
+  gap: 8px;
+}
+
+.parlay-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.parlay-field input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  background: #ffffff;
+}
+
+.parlay-field-name input {
+  font-family: var(--font-sans);
+  font-weight: 600;
+}
+
+.parlay-payout-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+}
+
+.parlay-payout-lbl {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #475569;
+}
+
+.parlay-tray-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .parlay-tray {
+    right: 12px;
+    left: 12px;
+    width: auto;
+    bottom: 12px;
+  }
+  .parlay-controls-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .parlay-field-name {
+    grid-column: 1 / -1;
+  }
+}
+
+

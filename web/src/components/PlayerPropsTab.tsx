@@ -432,6 +432,7 @@ function PlayerDeepDiveModal({
   onClose,
   isTracked,
   onToggleTrack,
+  parlayMode,
 }: {
   player: PropPlayerProfile;
   initialMarket: PropMarketKey;
@@ -441,6 +442,7 @@ function PlayerDeepDiveModal({
   onClose: () => void;
   isTracked: (id: string) => boolean;
   onToggleTrack: (play: Omit<TrackedPlay, "addedAt" | "status">) => void;
+  parlayMode: boolean;
 }) {
   const isGoalie = player.position === "G";
   const availableMarkets = isGoalie
@@ -695,10 +697,16 @@ function PlayerDeepDiveModal({
 
             <button
               type="button"
-              className={`pp-track-modal-btn ${tracked ? "tracked" : ""}`}
+              className={`pp-track-modal-btn ${tracked ? "tracked" : ""} ${parlayMode ? "parlay-mode" : ""}`}
               onClick={handleTrack}
             >
-              {tracked ? "✓ Tracked" : "+ Track Play"}
+              {parlayMode
+                ? tracked
+                  ? "✓ In Parlay"
+                  : "+ Add Parlay Leg"
+                : tracked
+                ? "✓ Tracked"
+                : "+ Track Play"}
             </button>
 
             <button type="button" className="modal-close-btn" onClick={onClose} aria-label="Close">
@@ -1118,11 +1126,17 @@ export default function PlayerPropsTab({
   onToggleTrack,
   trackedCount,
   onOpenMyPlays,
+  parlayMode,
+  parlayCount,
+  onToggleParlayMode,
 }: {
   isTracked: (id: string) => boolean;
   onToggleTrack: (play: Omit<TrackedPlay, "addedAt" | "status">) => void;
   trackedCount: number;
   onOpenMyPlays: () => void;
+  parlayMode: boolean;
+  parlayCount: number;
+  onToggleParlayMode: () => void;
 }) {
   const [payload, setPayload] = useState<PlayerPropsPayload | null>(null);
   const [loadError, setLoadError] = useState<string>("");
@@ -1416,6 +1430,15 @@ export default function PlayerPropsTab({
               </button>
             </div>
           )}
+          <button
+            id="btn-props-parlay-builder"
+            type="button"
+            className={`parlay-launch-btn ${parlayMode ? "active" : ""}`}
+            onClick={onToggleParlayMode}
+          >
+            {parlayMode ? "Building Parlay" : "Parlay Builder"}
+            {parlayCount > 0 && <span className="parlay-btn-badge">{parlayCount}</span>}
+          </button>
           <button
             type="button"
             className="my-plays-launch-btn"
@@ -2040,6 +2063,7 @@ export default function PlayerPropsTab({
           onClose={() => setActiveModal(null)}
           isTracked={isTracked}
           onToggleTrack={onToggleTrack}
+          parlayMode={parlayMode}
         />
       )}
     </div>

@@ -10,9 +10,13 @@ import {
   SeasonLogLossChart,
   SelectionCurveChart,
 } from "./Charts";
-import { DailySnapshotModal, MyPlaysModal } from "./PlayTrackerAndSnapshot";
+import {
+  DailySnapshotModal,
+  MyPlaysModal,
+  ParlayBuilderTray,
+} from "./PlayTrackerAndSnapshot";
 import PlayerPropsTab from "./PlayerPropsTab";
-import type { TrackedPlay } from "@/lib/canvasCards";
+import type { ParlayLeg, TrackedPlay } from "@/lib/canvasCards";
 import type {
   BacktestPayload,
   FeatureAnalysisPayload,
@@ -1049,6 +1053,12 @@ export default function DashboardClient({
 
   const trackedIds = useMemo(() => new Set(trackedPlays.map((p) => p.id)), [trackedPlays]);
 
+  // Parlay Builder Mode & Staged Legs (works seamlessly across Slate & Player Props!)
+  const [parlayMode, setParlayMode] = useState(false);
+  const [parlayLegs, setParlayLegs] = useState<ParlayLeg[]>([]);
+  const parlayLegIds = useMemo(() => new Set(parlayLegs.map((l) => l.id)), [parlayLegs]);
+  const activeCheckedIds = parlayMode ? parlayLegIds : trackedIds;
+
   const saveTrackedPlays = (next: TrackedPlay[]) => {
     try {
       window.localStorage.setItem("nhlml_tracked_plays", JSON.stringify(next));
@@ -1059,6 +1069,28 @@ export default function DashboardClient({
   };
 
   const handleTogglePlay = (play: Omit<TrackedPlay, "addedAt" | "status">) => {
+    if (parlayMode) {
+      if (play.market === "Parlay") return;
+      const legMarket = play.market;
+      setParlayLegs((prev) => {
+        if (prev.some((l) => l.id === play.id)) {
+          return prev.filter((l) => l.id !== play.id);
+        }
+        const leg: ParlayLeg = {
+          id: play.id,
+          gameId: play.gameId,
+          date: play.date,
+          matchup: play.matchup,
+          market: legMarket,
+          sideLabel: play.sideLabel,
+          odds: play.odds,
+          modelProb: play.modelProb,
+        };
+        return [...prev, leg];
+      });
+      return;
+    }
+
     if (trackedIds.has(play.id)) {
       saveTrackedPlays(trackedPlays.filter((p) => p.id !== play.id));
     } else {
@@ -1069,6 +1101,45 @@ export default function DashboardClient({
       };
       saveTrackedPlays([next, ...trackedPlays]);
     }
+  };
+
+  const handleSaveParlay = ({
+    title,
+    odds,
+    units,
+    modelProb,
+  }: {
+    title: string;
+    odds: number | null;
+    units: number;
+    modelProb: number | null;
+  }) => {
+    if (parlayLegs.length < 2) return;
+    const uniqueMatchups = Array.from(new Set(parlayLegs.map((l) => l.matchup)));
+    const matchupLabel =
+      uniqueMatchups.length === 1
+        ? uniqueMatchups[0]
+        : `${uniqueMatchups.length} Games`;
+    const parlayDate = parlayLegs[0]?.date || predictions.slateDate;
+    const nowIso = new Date().toISOString();
+    const newParlay: TrackedPlay = {
+      id: `parlay-${nowIso}`,
+      gameId: parlayLegs[0]?.gameId || 0,
+      date: parlayDate,
+      matchup: matchupLabel,
+      market: "Parlay",
+      sideLabel: title,
+      odds,
+      modelProb,
+      units,
+      status: "PENDING",
+      addedAt: nowIso,
+      legs: [...parlayLegs],
+    };
+    saveTrackedPlays([newParlay, ...trackedPlays]);
+    setParlayLegs([]);
+    setParlayMode(false);
+    setPlaysModalOpen(true);
   };
 
   const handleUpdatePlayUnits = (id: string, units: number) => {
@@ -1401,10 +1472,13 @@ export default function DashboardClient({
         {/* ================= TAB: PLAYER PROPS & DEFENSE VS POS ================= */}
         {activeTab === "props" && (
           <PlayerPropsTab
-            isTracked={(id) => trackedIds.has(id)}
+            isTracked={(id) => activeCheckedIds.has(id)}
             onToggleTrack={handleTogglePlay}
             trackedCount={trackedPlays.length}
             onOpenMyPlays={() => setPlaysModalOpen(true)}
+            parlayMode={parlayMode}
+            parlayCount={parlayLegs.length}
+            onToggleParlayMode={() => setParlayMode((v) => !v)}
           />
         )}
 
@@ -1451,6 +1525,17 @@ export default function DashboardClient({
                   onClick={() => setSnapshotModalOpen(true)}
                 >
                   📷 Daily Snapshot
+                </button>
+                <button
+                  id="btn-parlay-builder"
+                  type="button"
+                  className={`parlay-launch-btn ${parlayMode ? "active" : ""}`}
+                  onClick={() => setParlayMode((v) => !v)}
+                >
+                  {parlayMode ? "Building Parlay" : "Parlay Builder"}
+                  {parlayLegs.length > 0 && (
+                    <span className="parlay-btn-badge">{parlayLegs.length}</span>
+                  )}
                 </button>
                 <button
                   id="btn-open-my-plays"
@@ -1593,7 +1678,7 @@ export default function DashboardClient({
                     const stake = unitSize !== null ? p.units * unitSize : null;
                     const toWin = stake !== null ? calcToWin(stake, p.odds) : null;
                     const playTrackId = p.id;
-                    const isAdded = trackedIds.has(playTrackId);
+                    const isAdded = activeCheckedIds.has(playTrackId);
                     return (
                       <div key={p.id} className="suggested-card">
                         <div className="suggested-top">
@@ -1626,7 +1711,9 @@ export default function DashboardClient({
                                   date: p.date,
                                   matchup: p.matchup,
                                   market: p.market,
-                                  sideLabel: p.playLabel.replace(/\s*\([^)]*\)$/, ""),
+                                  sideLabel: p.playLabel
+                                    .replace(/\s*\([^)]*\)$/, "")
+                                    .replace(/\s+[+-]\d+$/, ""),
                                   odds: p.odds,
                                   modelProb: p.modelProb,
                                   units: p.units,
@@ -1682,7 +1769,7 @@ export default function DashboardClient({
                 <div className="btts-grid">
                   {btts2Highlights.map((g) => {
                     const bId = `btts-${g.gameId}`;
-                    const bAdded = trackedIds.has(bId);
+                    const bAdded = activeCheckedIds.has(bId);
                     return (
                       <div key={bId} className="btts-card">
                         <div className="suggested-top">
@@ -1775,7 +1862,7 @@ export default function DashboardClient({
                     key={g.gameId}
                     game={g}
                     unitSize={unitSize}
-                    trackedIds={trackedIds}
+                    trackedIds={activeCheckedIds}
                     onTogglePlay={handleTogglePlay}
                   />
                 ))}
@@ -2644,6 +2731,19 @@ export default function DashboardClient({
         onCycleStatus={handleCyclePlayStatus}
         onRemove={handleRemovePlay}
         onClearAll={handleClearPlays}
+        onStartParlayBuilder={() => setParlayMode(true)}
+      />
+
+      <ParlayBuilderTray
+        active={parlayMode}
+        legs={parlayLegs}
+        unitSize={unitSize}
+        onRemoveLeg={(legId) =>
+          setParlayLegs((prev) => prev.filter((l) => l.id !== legId))
+        }
+        onClearLegs={() => setParlayLegs([])}
+        onClose={() => setParlayMode(false)}
+        onSaveParlay={handleSaveParlay}
       />
     </div>
   );
