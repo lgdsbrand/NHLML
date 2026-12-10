@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T19:32:53Z",
+  "generatedAt": "2026-12-10T17:03:48Z",
   "season": "2026-27",
   "oddsProvider": "DraftKings (via ESPN)",
   "defaultRules": {
@@ -10,31 +10,31 @@
   },
   "moneyline": {
     "market": "Moneyline (All Games)",
-    "wins": 301,
+    "wins": 304,
     "losses": 194,
     "pushes": 0,
-    "winPct": 60.8,
-    "netUnits": 3.91,
-    "roiPct": 0.8
+    "winPct": 61.0,
+    "netUnits": 5.51,
+    "roiPct": 1.1
   },
   "overUnder": {
     "market": "Over/Under (All Games)",
-    "wins": 251,
-    "losses": 244,
+    "wins": 252,
+    "losses": 246,
     "pushes": 0,
-    "winPct": 50.7,
-    "netUnits": -30.48,
-    "roiPct": -6.2
+    "winPct": 50.6,
+    "netUnits": -31.68,
+    "roiPct": -6.4
   },
   "suggestedPlays": {
     "market": "Suggested Plays (Combined)",
-    "wins": 140,
-    "losses": 105,
+    "wins": 142,
+    "losses": 106,
     "pushes": 0,
-    "winPct": 57.1,
-    "netUnits": 1.59,
-    "roiPct": 0.4,
-    "totalUnitsRisked": 436.0
+    "winPct": 57.3,
+    "netUnits": 2.47,
+    "roiPct": 0.6,
+    "totalUnitsRisked": 442.0
   },
   "btts2HighConf": {
     "wins": 73,
@@ -43,37 +43,37 @@
     "games": 106
   },
   "yesterdayRecap": {
-    "date": "2026-12-08",
-    "games": 10,
-    "mlWins": 6,
-    "mlLosses": 4,
-    "mlNetUnits": -0.54,
-    "ouWins": 3,
-    "ouLosses": 7,
+    "date": "2026-12-09",
+    "games": 3,
+    "mlWins": 3,
+    "mlLosses": 0,
+    "mlNetUnits": 1.6,
+    "ouWins": 1,
+    "ouLosses": 2,
     "ouPushes": 0,
-    "ouNetUnits": -4.63,
-    "suggestedWins": 1,
-    "suggestedLosses": 0,
-    "suggestedNetUnits": 1.2
+    "ouNetUnits": -1.2,
+    "suggestedWins": 2,
+    "suggestedLosses": 1,
+    "suggestedNetUnits": 0.88
   },
   "marketBreakdown": [
     {
       "market": "All Moneyline Picks",
-      "wins": 301,
+      "wins": 304,
       "losses": 194,
       "pushes": 0,
-      "winPct": 60.8,
-      "netUnits": 3.91,
-      "roiPct": 0.8
+      "winPct": 61.0,
+      "netUnits": 5.51,
+      "roiPct": 1.1
     },
     {
       "market": "Moneyline Favorites",
-      "wins": 277,
+      "wins": 280,
       "losses": 170,
       "pushes": 0,
-      "winPct": 62.0,
-      "netUnits": 1.37,
-      "roiPct": 0.3
+      "winPct": 62.2,
+      "netUnits": 2.97,
+      "roiPct": 0.7
     },
     {
       "market": "Moneyline Underdogs",
@@ -86,48 +86,48 @@
     },
     {
       "market": "All Over/Under Picks",
-      "wins": 251,
-      "losses": 244,
+      "wins": 252,
+      "losses": 246,
       "pushes": 0,
-      "winPct": 50.7,
-      "netUnits": -30.48,
-      "roiPct": -6.2
+      "winPct": 50.6,
+      "netUnits": -31.68,
+      "roiPct": -6.4
     },
     {
       "market": "Over Picks",
-      "wins": 82,
-      "losses": 80,
+      "wins": 83,
+      "losses": 81,
       "pushes": 0,
       "winPct": 50.6,
-      "netUnits": -13.83,
-      "roiPct": -8.5
+      "netUnits": -14.03,
+      "roiPct": -8.6
     },
     {
       "market": "Under Picks",
       "wins": 169,
-      "losses": 164,
+      "losses": 165,
       "pushes": 0,
-      "winPct": 50.8,
-      "netUnits": -16.65,
-      "roiPct": -5.0
+      "winPct": 50.6,
+      "netUnits": -17.65,
+      "roiPct": -5.3
     },
     {
       "market": "Suggested ML Plays",
-      "wins": 65,
+      "wins": 67,
       "losses": 40,
       "pushes": 0,
-      "winPct": 61.9,
-      "netUnits": 6.98,
-      "roiPct": 3.2
+      "winPct": 62.6,
+      "netUnits": 9.36,
+      "roiPct": 4.2
     },
     {
       "market": "Suggested O/U Plays",
       "wins": 75,
-      "losses": 65,
+      "losses": 66,
       "pushes": 0,
-      "winPct": 53.6,
-      "netUnits": -5.39,
-      "roiPct": -2.5
+      "winPct": 53.2,
+      "netUnits": -6.89,
+      "roiPct": -3.2
     }
   ],
   "cumulativeUnitsCurve": [
@@ -544,9 +544,63 @@
       "mlUnits": 3.91,
       "ouUnits": -30.48,
       "suggestedUnits": 1.59
+    },
+    {
+      "date": "2026-12-09",
+      "mlUnits": 5.51,
+      "ouUnits": -31.68,
+      "suggestedUnits": 2.47
     }
   ],
   "recentSuggestedLedger": [
+    {
+      "gameId": 2026020498,
+      "date": "2026-12-09",
+      "matchup": "SJS @ LAK",
+      "score": "3-6",
+      "market": "Over/Under",
+      "play": "UNDER 6.5",
+      "odds": "-102",
+      "modelProb": 57.4,
+      "edge": 9.1,
+      "confidenceScore": 70,
+      "grade": "B+",
+      "units": 1.5,
+      "result": "LOSS",
+      "netUnits": -1.5
+    },
+    {
+      "gameId": 2026020498,
+      "date": "2026-12-09",
+      "matchup": "SJS @ LAK",
+      "score": "3-6",
+      "market": "Moneyline",
+      "play": "LAK ML",
+      "odds": "-192",
+      "modelProb": 70.6,
+      "edge": 7.5,
+      "confidenceScore": 92,
+      "grade": "A+",
+      "units": 2.5,
+      "result": "WIN",
+      "netUnits": 1.3
+    },
+    {
+      "gameId": 2026020496,
+      "date": "2026-12-09",
+      "matchup": "DET @ NJD",
+      "score": "1-7",
+      "market": "Moneyline",
+      "play": "NJD ML",
+      "odds": "-185",
+      "modelProb": 65.3,
+      "edge": 3.1,
+      "confidenceScore": 81,
+      "grade": "A",
+      "units": 2.0,
+      "result": "WIN",
+      "netUnits": 1.08
+    },
     {
       "gameId": 2026020492,
       "date": "2026-12-08",
@@ -1218,54 +1272,6 @@
       "units": 1.5,
       "result": "LOSS",
       "netUnits": -1.5
-    },
-    {
-      "gameId": 2026020407,
-      "date": "2026-11-27",
-      "matchup": "DET @ CBJ",
-      "score": "2-0",
-      "market": "Over/Under",
-      "play": "OVER 5.5",
-      "odds": "-125",
-      "modelProb": 56.8,
-      "edge": 3.6,
-      "confidenceScore": 71,
-      "grade": "B+",
-      "units": 1.5,
-      "result": "LOSS",
-      "netUnits": -1.5
-    },
-    {
-      "gameId": 2026020404,
-      "date": "2026-11-27",
-      "matchup": "OTT @ TBL",
-      "score": "6-2",
-      "market": "Moneyline",
-      "play": "TBL ML",
-      "odds": "-125",
-      "modelProb": 59.2,
-      "edge": 6.0,
-      "confidenceScore": 71,
-      "grade": "B+",
-      "units": 1.5,
-      "result": "LOSS",
-      "netUnits": -1.5
-    },
-    {
-      "gameId": 2026020403,
-      "date": "2026-11-27",
-      "matchup": "DAL @ STL",
-      "score": "3-5",
-      "market": "Over/Under",
-      "play": "OVER 5.5",
-      "odds": "-115",
-      "modelProb": 56.7,
-      "edge": 5.6,
-      "confidenceScore": 71,
-      "grade": "B+",
-      "units": 1.5,
-      "result": "WIN",
-      "netUnits": 1.3
     }
   ]
 }

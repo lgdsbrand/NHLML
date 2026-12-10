@@ -15,8 +15,10 @@ import json
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -180,6 +182,7 @@ def fetch_nhl_team_logs(force: bool = False) -> dict[int, Path]:
 
 
 def fetch_live_nhl_context(force: bool = False) -> tuple[Path, Path]:
+    today_et = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
     standings_path = _download_file(
         "https://api-web.nhle.com/v1/standings/now",
         RAW_DIR / "nhl_standings.json",
@@ -187,7 +190,7 @@ def fetch_live_nhl_context(force: bool = False) -> tuple[Path, Path]:
         force=force,
     )
     schedule_path = _download_file(
-        "https://api-web.nhle.com/v1/schedule/now",
+        f"https://api-web.nhle.com/v1/schedule/{today_et}",
         RAW_DIR / "nhl_schedule.json",
         max_age_hours=1.0,
         force=force,

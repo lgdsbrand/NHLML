@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -837,11 +838,14 @@ def generate_live_predictions_and_rankings(
     schedule_path = RAW_DIR / "nhl_schedule.json"
     sched = json.loads(schedule_path.read_text()) if schedule_path.exists() else {}
 
-    # Collect Today + Tomorrow + 2 Days Ahead (exact 3-day upcoming window: today, +1d, +2d)
+    # Collect Today + Tomorrow + 2 Days Ahead anchored to Eastern Time (America/New_York)
+    today_et = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
     upcoming_raw: list[tuple[str, dict[str, Any]]] = []
     upcoming_dates_seen: list[str] = []
     for day in sched.get("gameWeek", []):
         date_str = str(day.get("date", ""))
+        if date_str and date_str < today_et:
+            continue
         day_games = [
             g
             for g in day.get("games", [])

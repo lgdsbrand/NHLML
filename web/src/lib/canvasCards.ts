@@ -16,6 +16,8 @@ export interface ParlayLeg {
   sideLabel: string;
   odds: number | null;
   modelProb: number | null;
+  status?: "PENDING" | "WIN" | "LOSS" | "PUSH";
+  actualSummary?: string;
 }
 
 export interface TrackedPlay {
@@ -31,6 +33,9 @@ export interface TrackedPlay {
   status: "PENDING" | "WIN" | "LOSS" | "PUSH";
   addedAt: string;
   legs?: ParlayLeg[];
+  actualSummary?: string;
+  autoGraded?: boolean;
+  manualOverride?: boolean;
 }
 
 export interface SnapshotCardOptions {

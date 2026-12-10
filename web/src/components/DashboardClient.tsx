@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 
-import React, { useMemo, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   CalibrationChart,
   CategoryAblationChart,
@@ -16,6 +16,10 @@ import {
   ParlayBuilderTray,
 } from "./PlayTrackerAndSnapshot";
 import PlayerPropsTab from "./PlayerPropsTab";
+import {
+  autoGradeTrackedPlays,
+  type GradingResultsPayload,
+} from "@/lib/autoGrade";
 import type { ParlayLeg, TrackedPlay } from "@/lib/canvasCards";
 import type {
   BacktestPayload,
@@ -1152,10 +1156,42 @@ export default function DashboardClient({
       trackedPlays.map((p) => {
         if (p.id !== id) return p;
         const idx = order.indexOf(p.status);
-        return { ...p, status: order[(idx + 1) % order.length] };
+        const nextStatus = order[(idx + 1) % order.length];
+        return {
+          ...p,
+          status: nextStatus,
+          manualOverride: nextStatus !== "PENDING",
+          autoGraded: false,
+        };
       })
     );
   };
+
+  // Automatic grading for personal My Plays (ML, Spread, O/U, BTTS 2+, Player Props, Parlays)
+  const [gradingResults, setGradingResults] = useState<GradingResultsPayload | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/data/grading_results.json")
+      .then((res) => (res.ok ? (res.json() as Promise<GradingResultsPayload>) : null))
+      .then((data) => {
+        if (alive && data) setGradingResults(data);
+      })
+      .catch(() => {
+        // ignore network errors silently
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!gradingResults || trackedPlays.length === 0) return;
+    const { updated, changed } = autoGradeTrackedPlays(trackedPlays, gradingResults);
+    if (changed) {
+      saveTrackedPlays(updated);
+    }
+  }, [gradingResults, trackedPlays]);
 
   const handleRemovePlay = (id: string) => {
     saveTrackedPlays(trackedPlays.filter((p) => p.id !== id));

@@ -33,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import requests
@@ -201,9 +202,10 @@ def fetch_season_skater_logs(endpoint: str, force: bool = False) -> list[dict[st
             print(f"  [cache] skater/{endpoint}: {len(data):,} rows")
             return data
 
-    # Build 10-day windows from 2026-10-01 to today + 1 day
+    # Build 10-day windows from 2026-10-01 to today_et + 1 day
+    today_et = datetime.now(ZoneInfo("America/New_York")).date()
     start_dt = date(2026, 10, 1)
-    end_dt = date.today() + timedelta(days=1)
+    end_dt = today_et + timedelta(days=1)
     windows: list[tuple[str, str]] = []
     cur = start_dt
     while cur <= end_dt:
@@ -248,7 +250,8 @@ def fetch_h2h_skater_logs(
     Fetch 2024-25 and 2025-26 H2H skater logs (summary + realtime) only for
     the (team, opponent) pairs playing on the upcoming slate.
     """
-    cache_path = RAW_DIR / f"nhl_skater_h2h_cache_{date.today().isoformat()}.json"
+    today_et_str = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+    cache_path = RAW_DIR / f"nhl_skater_h2h_cache_{today_et_str}.json"
     if cache_path.exists() and not force:
         raw = json.loads(cache_path.read_text(encoding="utf-8"))
         cached_pairs = set(tuple(p) for p in raw.get("pairs", []))
@@ -1431,11 +1434,107 @@ def generate_player_props(force_fetch: bool = False) -> dict[str, Any]:
     (OUT_DIR / "player_props.json").write_text(out_text, encoding="utf-8")
     (WEB_DATA_DIR / "player_props.json").write_text(out_text, encoding="utf-8")
 
+    # Export lightweight grading_results.json (last 21 days of final game scores + player box scores)
+    # so the dashboard can automatically grade personal My Plays (ML, Spread, O/U, BTTS 2+, Props, Parlays)
+    today_et = datetime.now(ZoneInfo("America/New_York")).date()
+    cutoff_date = (today_et - timedelta(days=21)).isoformat()
+
+    team_logs_path = RAW_DIR / f"nhl_team_logs_{CURRENT_SEASON}.json"
+    team_log_rows: list[dict[str, Any]] = []
+    if team_logs_path.exists():
+        raw_tl = json.loads(team_logs_path.read_text(encoding="utf-8"))
+        team_log_rows = raw_tl.get("data", raw_tl) if isinstance(raw_tl, dict) else raw_tl
+
+    by_game_sides: dict[int, dict[str, dict[str, Any]]] = {}
+    for row in team_log_rows:
+        gdate = str(row.get("gameDate", ""))[:10]
+        if gdate < cutoff_date:
+            continue
+        gid = int(row["gameId"])
+        hr = str(row.get("homeRoad", "")).upper()
+        if hr in ("H", "R"):
+            by_game_sides.setdefault(gid, {})[hr] = row
+
+    graded_games: dict[str, dict[str, Any]] = {}
+    for gid, sides in by_game_sides.items():
+        h_row = sides.get("H")
+        r_row = sides.get("R")
+        if not h_row or not r_row:
+            continue
+        home_team = norm_team(r_row.get("opponentTeamAbbrev"))
+        away_team = norm_team(h_row.get("opponentTeamAbbrev"))
+        home_goals = int(h_row.get("goalsFor") or 0)
+        away_goals = int(r_row.get("goalsFor") or 0)
+        winner = home_team if int(h_row.get("wins") or 0) == 1 else away_team
+        graded_games[str(gid)] = {
+            "gameId": gid,
+            "date": str(h_row.get("gameDate", ""))[:10],
+            "awayTeam": away_team,
+            "homeTeam": home_team,
+            "awayGoals": away_goals,
+            "homeGoals": home_goals,
+            "totalGoals": home_goals + away_goals,
+            "winner": winner,
+        }
+
+    graded_players: dict[str, dict[str, Any]] = {}
+    for r in merged_2026:
+        if r["gameDate"] < cutoff_date:
+            continue
+        gid_str = str(r["gameId"])
+        if gid_str not in graded_games:
+            continue
+        graded_players[f"{r['gameId']}_{r['playerId']}"] = {
+            "g": r["goals"],
+            "a": r["assists"],
+            "p": r["points"],
+            "s": r["shots"],
+            "b": r["blocks"],
+            "hi": r["hits"],
+            "pm": r["pim"],
+            "t": r["toi"],
+        }
+
+    for g in goalie_2026:
+        gdate = str(g.get("gameDate", ""))[:10]
+        if gdate < cutoff_date:
+            continue
+        gid = int(g["gameId"])
+        if str(gid) not in graded_games:
+            continue
+        pid = int(g["playerId"])
+        graded_players[f"{gid}_{pid}"] = {
+            "g": 0,
+            "a": 0,
+            "p": 0,
+            "s": int(g.get("shotsAgainst") or 0),
+            "b": 0,
+            "hi": 0,
+            "pm": 0,
+            "t": round(float(g.get("timeOnIce") or 0) / 60.0, 1),
+            "sv": int(g.get("saves") or 0),
+        }
+
+    grading_payload = {
+        "generatedAt": datetime.now(timezone.utc).isoformat(),
+        "cutoffDate": cutoff_date,
+        "games": graded_games,
+        "players": graded_players,
+    }
+    grading_text = json.dumps(grading_payload, separators=(",", ":"))
+    (OUT_DIR / "grading_results.json").write_text(grading_text, encoding="utf-8")
+    (WEB_DATA_DIR / "grading_results.json").write_text(grading_text, encoding="utf-8")
+
     elapsed = time.time() - t0
     size_kb = len(out_text.encode("utf-8")) / 1024.0
+    grade_kb = len(grading_text.encode("utf-8")) / 1024.0
     print(
         f"  Wrote player_props.json ({size_kb:.0f} KB): {len(prop_rows):,} prop rows "
-        f"({payload['totalWithBookOdds']:,} with live DK odds), {len(players_out):,} players in {elapsed:.1f}s"
+        f"({payload['totalWithBookOdds']:,} with live DK odds), {len(players_out):,} players"
+    )
+    print(
+        f"  Wrote grading_results.json ({grade_kb:.0f} KB): {len(graded_games):,} final games, "
+        f"{len(graded_players):,} player box scores in {elapsed:.1f}s"
     )
     return payload
 

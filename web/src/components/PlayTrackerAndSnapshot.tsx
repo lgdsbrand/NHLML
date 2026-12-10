@@ -315,7 +315,7 @@ export function MyPlaysModal({
           <div>
             <h2 className="panel-title">My Tracked Plays ({plays.length})</h2>
             <p className="panel-sub">
-              Click any + button to add straight plays, or use Parlay Builder to combine legs · Tap status badges to grade W / L / P
+              Auto-grades finished games &amp; props on 1am · 6am · 3pm EST refresh · Tap any status badge to override manually
             </p>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -390,6 +390,11 @@ export function MyPlaysModal({
                       <span className="mono" style={{ fontSize: "11px", color: "#64748b" }}>
                         {p.matchup} · {p.date}
                       </span>
+                      {p.actualSummary && (
+                        <span className="mono auto-grade-summary">
+                          · {p.actualSummary}
+                        </span>
+                      )}
                     </div>
                     <div className="tracked-play-title">
                       {p.sideLabel}{" "}
@@ -406,12 +411,24 @@ export function MyPlaysModal({
                       <ul className="tracked-parlay-legs">
                         {p.legs.map((leg) => (
                           <li key={leg.id}>
+                            {leg.status && leg.status !== "PENDING" && (
+                              <span
+                                className={`leg-grade-pill status-${leg.status.toLowerCase()}`}
+                              >
+                                {leg.status}
+                              </span>
+                            )}
                             <span className="tpl-mkt">{leg.market}</span>
                             <strong>{leg.sideLabel}</strong>
                             <span className="mono" style={{ color: "#0f52ba" }}>
                               ({fmtOdds(leg.odds)})
                             </span>
                             <span className="tpl-matchup">· {leg.matchup}</span>
+                            {leg.actualSummary && (
+                              <span className="mono auto-grade-summary">
+                                ({leg.actualSummary})
+                              </span>
+                            )}
                           </li>
                         ))}
                       </ul>
