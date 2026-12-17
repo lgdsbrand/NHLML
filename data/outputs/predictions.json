@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T20:06:30Z",
+  "generatedAt": "2026-12-17T01:19:20Z",
   "season": "2026-27",
   "slateDate": "2026-12-16",
   "yesterdayDate": "2026-12-15",
@@ -53,7 +53,7 @@
         "lgbm": 55.0
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "FLA -125",
         "homeML": 105,
         "awayML": -125,
@@ -1033,7 +1033,7 @@
         "lgbm": 54.6
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "BUF -148",
         "homeML": -148,
         "awayML": 124,
@@ -2013,7 +2013,7 @@
         "lgbm": 47.7
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "DET -112",
         "homeML": -112,
         "awayML": -108,
@@ -2993,7 +2993,7 @@
         "lgbm": 72.2
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "NJ -250",
         "homeML": -250,
         "awayML": 205,
@@ -3973,7 +3973,7 @@
         "lgbm": 46.5
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "TB -142",
         "homeML": 120,
         "awayML": -142,
@@ -4953,7 +4953,7 @@
         "lgbm": 29.3
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "CAR -278",
         "homeML": 225,
         "awayML": -278,
@@ -5933,7 +5933,7 @@
         "lgbm": 50.1
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "STL -115",
         "homeML": -115,
         "awayML": -105,
@@ -6913,7 +6913,7 @@
         "lgbm": 66.8
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "NSH -230",
         "homeML": -230,
         "awayML": 190,
@@ -7893,7 +7893,7 @@
         "lgbm": 63.7
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "MIN -162",
         "homeML": -162,
         "awayML": 136,
@@ -8873,7 +8873,7 @@
         "lgbm": 61.8
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "UTAH -108",
         "homeML": -108,
         "awayML": -112,
@@ -9853,7 +9853,7 @@
         "lgbm": 46.9
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "DAL -118",
         "homeML": -118,
         "awayML": -102,
@@ -10801,7 +10801,7 @@
       "gameId": 2026020547,
       "date": "2026-12-16",
       "startTimeUTC": "2026-12-17T00:30:00Z",
-      "gameState": "FUT",
+      "gameState": "LIVE",
       "isCompleted": false,
       "venue": "Xfinity Mobile Arena",
       "awayTeam": "NYR",
@@ -10823,35 +10823,35 @@
       "predictedWinner": "PHI",
       "confidence": 56.3,
       "confidenceTier": "Lean",
-      "confidenceScore": 57,
+      "confidenceScore": 56,
       "confidenceGrade": "B-",
       "recommendedUnits": 0.5,
-      "mlEdge": -0.9,
+      "mlEdge": -2.0,
       "subModels": {
         "logregSelected": 56.6,
         "logregAll56": 56.4,
         "lgbm": 51.6
       },
       "vegas": {
-        "provider": "DraftKings",
-        "details": "PHI -148",
-        "homeML": -148,
-        "awayML": 124,
+        "provider": "Draft Kings",
+        "details": "PHI -155",
+        "homeML": -155,
+        "awayML": 130,
         "homeOpenML": -148,
         "awayOpenML": 124,
-        "homeImpliedProb": 59.7,
-        "awayImpliedProb": 44.6,
-        "homeNoVigProb": 57.2,
-        "awayNoVigProb": 42.8,
+        "homeImpliedProb": 60.8,
+        "awayImpliedProb": 43.5,
+        "homeNoVigProb": 58.3,
+        "awayNoVigProb": 41.7,
         "homeSpread": -1.5,
         "awaySpread": 1.5,
-        "homeSpreadOdds": 170,
-        "awaySpreadOdds": -205,
+        "homeSpreadOdds": 160,
+        "awaySpreadOdds": -192,
         "overUnder": 5.5,
-        "overOdds": -135,
-        "underOdds": 114,
-        "overNoVigProb": 55.1,
-        "underNoVigProb": 44.9
+        "overOdds": -130,
+        "underOdds": 110,
+        "overNoVigProb": 54.3,
+        "underNoVigProb": 45.7
       },
       "totals": {
         "projectedTotal": 6.14,
@@ -10859,10 +10859,10 @@
         "pick": "OVER",
         "overProb": 56.8,
         "underProb": 43.2,
-        "edge": 1.7,
-        "confidenceScore": 68,
+        "edge": 2.5,
+        "confidenceScore": 70,
         "grade": "B+",
-        "recommendedUnits": 1.0
+        "recommendedUnits": 1.5
       },
       "btts2": {
         "prob": 64.0,
@@ -11833,27 +11833,27 @@
       "confidenceScore": 98,
       "confidenceGrade": "A+",
       "recommendedUnits": 2.5,
-      "mlEdge": 10.2,
+      "mlEdge": 9.3,
       "subModels": {
         "logregSelected": 79.8,
         "logregAll56": 79.5,
         "lgbm": 80.3
       },
       "vegas": {
-        "provider": "DraftKings",
-        "details": "COL -265",
-        "homeML": -265,
-        "awayML": 215,
+        "provider": "Draft Kings",
+        "details": "COL -278",
+        "homeML": -278,
+        "awayML": 225,
         "homeOpenML": -238,
         "awayOpenML": 195,
-        "homeImpliedProb": 72.6,
-        "awayImpliedProb": 31.7,
-        "homeNoVigProb": 69.6,
-        "awayNoVigProb": 30.4,
+        "homeImpliedProb": 73.5,
+        "awayImpliedProb": 30.8,
+        "homeNoVigProb": 70.5,
+        "awayNoVigProb": 29.5,
         "homeSpread": -1.5,
         "awaySpread": 1.5,
-        "homeSpreadOdds": -102,
-        "awaySpreadOdds": -118,
+        "homeSpreadOdds": -108,
+        "awaySpreadOdds": -112,
         "overUnder": 6.5,
         "overOdds": 105,
         "underOdds": -125,
@@ -12840,27 +12840,27 @@
       "confidenceScore": 77,
       "confidenceGrade": "A-",
       "recommendedUnits": 1.0,
-      "mlEdge": -2.3,
+      "mlEdge": -1.4,
       "subModels": {
         "logregSelected": 68.4,
         "logregAll56": 66.1,
         "lgbm": 70.2
       },
       "vegas": {
-        "provider": "DraftKings",
-        "details": "ANA -278",
-        "homeML": -278,
-        "awayML": 225,
+        "provider": "Draft Kings",
+        "details": "ANA -265",
+        "homeML": -265,
+        "awayML": 215,
         "homeOpenML": -265,
         "awayOpenML": 215,
-        "homeImpliedProb": 73.5,
-        "awayImpliedProb": 30.8,
-        "homeNoVigProb": 70.5,
-        "awayNoVigProb": 29.5,
+        "homeImpliedProb": 72.6,
+        "awayImpliedProb": 31.7,
+        "homeNoVigProb": 69.6,
+        "awayNoVigProb": 30.4,
         "homeSpread": -1.5,
         "awaySpread": 1.5,
-        "homeSpreadOdds": -112,
-        "awaySpreadOdds": -108,
+        "homeSpreadOdds": -108,
+        "awaySpreadOdds": -112,
         "overUnder": 6.5,
         "overOdds": -148,
         "underOdds": 124,
@@ -13844,26 +13844,26 @@
       "predictedWinner": "VGK",
       "confidence": 68.1,
       "confidenceTier": "High Conviction",
-      "confidenceScore": 82,
+      "confidenceScore": 80,
       "confidenceGrade": "A",
       "recommendedUnits": 1.0,
-      "mlEdge": 0.6,
+      "mlEdge": -0.4,
       "subModels": {
         "logregSelected": 68.2,
         "logregAll56": 68.1,
         "lgbm": 66.4
       },
       "vegas": {
-        "provider": "DraftKings",
-        "details": "VGK -238",
-        "homeML": -238,
-        "awayML": 195,
+        "provider": "Draft Kings",
+        "details": "VGK -250",
+        "homeML": -250,
+        "awayML": 205,
         "homeOpenML": -245,
         "awayOpenML": 200,
-        "homeImpliedProb": 70.4,
-        "awayImpliedProb": 33.9,
-        "homeNoVigProb": 67.5,
-        "awayNoVigProb": 32.5,
+        "homeImpliedProb": 71.4,
+        "awayImpliedProb": 32.8,
+        "homeNoVigProb": 68.5,
+        "awayNoVigProb": 31.5,
         "homeSpread": -1.5,
         "awaySpread": 1.5,
         "homeSpreadOdds": 102,
@@ -14861,7 +14861,7 @@
         "lgbm": 55.1
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "BOS -130",
         "homeML": -130,
         "awayML": 110,
@@ -15868,7 +15868,7 @@
         "lgbm": 70.4
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "TB -225",
         "homeML": -225,
         "awayML": 185,
@@ -16875,7 +16875,7 @@
         "lgbm": 51.8
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "PIT -122",
         "homeML": -122,
         "awayML": 102,
@@ -17882,7 +17882,7 @@
         "lgbm": 65.7
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "WSH -198",
         "homeML": -198,
         "awayML": 164,
@@ -18889,7 +18889,7 @@
         "lgbm": 55.4
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "CBJ -170",
         "homeML": -170,
         "awayML": 142,
@@ -19896,7 +19896,7 @@
         "lgbm": 76.9
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "NJ -230",
         "homeML": -230,
         "awayML": 190,
@@ -20893,30 +20893,30 @@
       "predictedWinner": "DAL",
       "confidence": 50.2,
       "confidenceTier": "Toss-Up",
-      "confidenceScore": 53,
+      "confidenceScore": 52,
       "confidenceGrade": "C+",
       "recommendedUnits": 0.5,
-      "mlEdge": 1.9,
+      "mlEdge": 1.3,
       "subModels": {
         "logregSelected": 49.9,
         "logregAll56": 48.3,
         "lgbm": 50.2
       },
       "vegas": {
-        "provider": "DraftKings",
-        "details": "EDM -118",
-        "homeML": -118,
-        "awayML": -102,
+        "provider": "Draft Kings",
+        "details": "DAL -105",
+        "homeML": -115,
+        "awayML": -105,
         "homeOpenML": -122,
         "awayOpenML": 102,
-        "homeImpliedProb": 54.1,
-        "awayImpliedProb": 50.5,
-        "homeNoVigProb": 51.7,
-        "awayNoVigProb": 48.3,
-        "homeSpread": -1.5,
-        "awaySpread": 1.5,
-        "homeSpreadOdds": 220,
-        "awaySpreadOdds": -270,
+        "homeImpliedProb": 53.5,
+        "awayImpliedProb": 51.2,
+        "homeNoVigProb": 51.1,
+        "awayNoVigProb": 48.9,
+        "homeSpread": 1.5,
+        "awaySpread": -1.5,
+        "homeSpreadOdds": -278,
+        "awaySpreadOdds": 225,
         "overUnder": 5.5,
         "overOdds": -108,
         "underOdds": -112,
@@ -21910,7 +21910,7 @@
         "lgbm": 29.8
       },
       "vegas": {
-        "provider": "DraftKings",
+        "provider": "Draft Kings",
         "details": "CAR -192",
         "homeML": 160,
         "awayML": -192,
